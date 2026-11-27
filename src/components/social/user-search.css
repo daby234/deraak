@@ -1,0 +1,148 @@
+/*
+ * UserSearch.css — تنسيق «البحث عن حساب»
+ * من كود المستخدم (displayUserCard + بطاقة user-card الأصلية)، موفَّم مع ثيم درعك الداكن:
+ *  - الشارة الزرقاء موحّدة مع MessageAnalyzer.css (#0095f6 أزرق إنستغرام الرسمي)
+ *  - القيم الفاتحة (#fff، #ddd) استُبدلت بمتغيرات الثيم
+ *  - الصورة الرمزية الحقيقية عبر unavatar.io (img دائري كما في الأصل)
+ *    وفوق طبقة إيموجي المنصة تظهر تلقائياً عند فشل جلب الصورة
+ */
+
+/* بطاقة الحساب الرسمي — نفس هيكل user-card الأصلي: صورة + معلومات + شارة */
+.user-card {
+  border: 1px solid var(--border);
+  padding: 14px 16px;
+  border-radius: 12px;
+  background-color: var(--card);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* بطاقة الحساب الموثق — حد بأزرق إنستغرام على جهة البداية (اليمين في RTL) */
+.user-card.success {
+  border-inline-start: 4px solid #0095f6;
+}
+
+/* الصورة الرمزية — دائرة 56px مثل img الأصلي (80px محكّمة للبطاقة)، طبقتان: صورة فوق إيموجي */
+.user-avatar {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+/* طبقة الإيموجي الاحتياطية — تظهر عندما لا تتوفر صورة الحساب أو أثناء تحميلها */
+.user-avatar-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.6rem;
+}
+
+/* صورة الحساب الحقيقية — تغطّي الإيموجي بالكامل عند نجاح الجلب */
+.user-avatar-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+/* على الشاشات الضيقة (جوال): الشارة الزرقاء تتحول لصفاً كاملاً أسفل البطاقة
+   حتى لا تضغط على كتلة المعلومات فتتكدس الإحصاءات عمودياً */
+@media (max-width: 520px) {
+  /* خصوصية أعلى من القواعد الأساسية — ترتيب الحزم المُجمَّعة غير مضمون
+     (القاعدة الأساسية gap:18px قد تُحمل بعد قاعدة الـ media فتغلبها) */
+  .user-card.success {
+    flex-wrap: wrap;
+  }
+
+  .user-card.success .user-info {
+    flex: 1 1 calc(100% - 70px);
+  }
+
+  /* فجوة أفقية أصغر حتى يتسع عنصرا «المنصة» و«المصدر» في صف واحد
+     (عند 18px كان الفائض بكسلان فقط فيلتف المصدر لصف منفصل) */
+  .user-card.success .user-stats {
+    gap: 6px 12px;
+  }
+
+  .user-card.success > .verified-badge {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    margin-top: 10px;
+  }
+}
+
+/* كتلة المعلومات: الاسم + المعرف + الإحصاءات */
+.user-info {
+  min-width: 0;
+  flex: 1;
+}
+
+/* الاسم المعروض الرسمي */
+.user-name {
+  font-weight: 800;
+  color: var(--foreground);
+  font-size: 0.95rem;
+  line-height: 1.3;
+}
+
+/* المعرف @username — يُعرض دائماً بالاتجاه اللاتيني */
+.user-handle {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+  direction: ltr;
+  text-align: start;
+  margin-top: 1px;
+}
+
+/* صف الإحصاءات — 3 عناصر كما في التصميم الأصلي (متابعون/يتابع/منشور → بيانات حقيقية) */
+.user-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 8px;
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.stat-label {
+  color: var(--muted-foreground);
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.stat-value {
+  color: var(--foreground);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+/* رسالة عدم العثور — ❌ لم يتم العثور على حساب باسم «...» */
+.no-result {
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  padding: 20px 16px;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+}
+
+.no-result .no-result-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--foreground);
+}

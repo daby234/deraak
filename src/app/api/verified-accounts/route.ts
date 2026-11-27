@@ -1,0 +1,71 @@
+import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import {
+  FALLBACK_VERIFIED_ACCOUNTS,
+  type SocialPlatform,
+  type VerifiedAccountPublic,
+} from "@/lib/social-verification";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/verified-accounts — قائمة الحسابات الرسمية الموثقة (بيانات عامة)
+ * ---------------------------------------------------------------------------
+ * تخدم مكوّن «البحث عن حساب»: المستخدم يكتب اسم حساب، والواجهة تبحث في هذه
+ * القائمة وتعرض بطاقة الحساب الرسمي أو رسالة «لم يتم العثور».
+ *
+ *  - يقرأ جدول VerifiedAccount من قاعدة بيانات درعك
+ *  - يعرض الحقول العامة فقط (المنصة، الاسم، الاسم المعروض، المصدر، التاريخ)
+ *  - عند تعذر القاعدة → قائمة الاحتياط الثابتة (FALLBACK) حتى لا تنكسر الواجهة
+ */
+
+const VALID_PLATFORMS: SocialPlatform[] = ["instagram", "twitter", "tiktok", "youtube"];
+
+export async function GET() {
+  try {
+    const rows = await db.verifiedAccount.findMany({
+      orderBy: [{ platform: "asc" }, { username: "asc" }],
+      select: {
+        platform: true,
+        username: true,
+        displayName: true,
+        source: true,
+        createdAt: true,
+      },
+    });
+
+    const accounts: VerifiedAccountPublic[] = rows
+      .filter((r) => VALID_PLATFORMS.includes(r.platform as SocialPlatform))
+      .map((r) => ({
+        platform: r.platform as SocialPlatform,
+        username: r.username,
+        displayName: r.displayName,
+        source: r.source,
+        createdAt: r.createdAt.toISOString(),
+      }));
+
+    return NextResponse.json(
+      { accounts, total: accounts.length },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err) {
+    console.error("[verified-accounts] GET:", err);
+    // خطة احتياطية — نفس منهجية /api/analyze-message
+    const accounts: VerifiedAccountPublic[] = (
+      Object.keys(FALLBACK_VERIFIED_ACCOUNTS) as SocialPlatform[]
+    ).flatMap((platform) =>
+      FALLBACK_VERIFIED_ACCOUNTS[platform].map((username) => ({
+        platform,
+        username,
+        displayName: null,
+        source: "قائمة الاحتياط الافتراضية",
+        createdAt: "",
+      }))
+    );
+    return NextResponse.json(
+      { accounts, total: accounts.length, fallback: true },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
+}

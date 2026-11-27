@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- شعار CYBER GUARD (درعك) — درع سيبراني بتفاصيل ذهبية — هوية BLACK & GOLD LUXURY -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="cgGold" x1="10" y1="4" x2="38" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E5C779"/>
+      <stop offset="0.55" stop-color="#C9A34A"/>
+      <stop offset="1" stop-color="#9C7D33"/>
+    </linearGradient>
+    <linearGradient id="cgSoft" x1="24" y1="6" x2="24" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E5C779" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#C9A34A" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+
+  <!-- جسم الدرع -->
+  <path d="M24 4.5 L40.5 10.5 V22.5 C40.5 33.5 34 41.5 24 44.5 C14 41.5 7.5 33.5 7.5 22.5 V10.5 Z" fill="url(#cgSoft)"/>
+  <!-- الإطار الخارجي -->
+  <path d="M24 4.5 L40.5 10.5 V22.5 C40.5 33.5 34 41.5 24 44.5 C14 41.5 7.5 33.5 7.5 22.5 V10.5 Z" stroke="url(#cgGold)" stroke-width="2.4" stroke-linejoin="round"/>
+  <!-- الإطار الداخلي الشعري -->
+  <path d="M24 9.5 L35.8 13.9 V22.4 C35.8 30.7 30.7 36.9 24 39.6 C17.3 36.9 12.2 30.7 12.2 22.4 V13.9 Z" stroke="#C9A34A" stroke-opacity="0.45" stroke-width="1.1" stroke-linejoin="round"/>
+  <!-- علامة التحقق -->
+  <path d="M17.5 23.5 L22.5 28.5 L31 18.5" stroke="#E5C779" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- عقدتان سيبرانيتان -->
+  <circle cx="7.5" cy="22.5" r="1.6" fill="#E5C779"/>
+  <circle cx="40.5" cy="22.5" r="1.6" fill="#E5C779"/>
+</svg>

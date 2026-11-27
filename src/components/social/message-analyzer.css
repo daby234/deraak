@@ -1,0 +1,57 @@
+/*
+ * MessageAnalyzer.css — تنسيق مكوّن تحليل الرسائل
+ * من كود المستخدم (اسامه)، موفَّم مع ثيم درعك الداكن:
+ *  - الهوية المميزة كما هي: أزرق إنستغرام الرسمي #0095f6 لشارة التوثيق
+ *  - القيم الفاتحة (#fff، #ddd، #f0f0f0، #888) استُبدلت بمتغيرات الثيم
+ *  - border-left أصبح border-inline-start ليعمل بالاتجاه الصحيح في RTL
+ */
+
+/* شارة الحساب الرسمي — أزرق إنستغرام الرسمي كما في الكود الأصلي */
+.verified-badge {
+  background-color: #0095f6; /* أزرق إنستغرام الرسمي */
+  color: white;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  font-weight: bold;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  white-space: nowrap;
+}
+
+/* شارة الحساب غير الموثق — رمادي هادئ */
+.unverified-badge {
+  background-color: var(--muted); /* #f0f0f0 في الكود الأصلي */
+  color: var(--muted-foreground); /* #888 في الكود الأصلي */
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* بطاقة نتيجة الرابط */
+.link-card {
+  border: 1px solid var(--border); /* #ddd في الكود الأصلي */
+  padding: 10px;
+  margin-top: 10px;
+  border-radius: 8px;
+  background-color: var(--card); /* #fff في الكود الأصلي */
+}
+
+/* بطاقة الحساب الموثق — حد بأزرق إنستغرام على جهة البداية (اليمين في RTL) */
+.link-card.success {
+  border-inline-start: 4px solid #0095f6;
+}
+
+/* معلومات آخر تحقق — صغيرة ورمادية */
+.meta-info {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+}

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>درعك — جارٍ إعادة الاتصال</title>
+<link rel="icon" href="/icons/icon-192.png" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(ellipse at 50% 0%, #1a2130 0%, #10141d 55%, #090b10 100%);
+    color: #f1f1f1;
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+    padding: 24px;
+    text-align: center;
+  }
+  .card { max-width: 400px; }
+  .shield {
+    width: 84px; height: 84px; margin: 0 auto 20px;
+    border-radius: 22px;
+    background: rgba(201,163,74,.10);
+    border: 1px solid rgba(201,163,74,.35);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 42px;
+    animation: breathe 2.4s ease-in-out infinite;
+  }
+  @keyframes breathe { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.06); opacity: .85; } }
+  h1 { font-size: 21px; font-weight: 800; margin-bottom: 10px; }
+  p.desc { color: #9299a6; line-height: 1.9; font-size: 14.5px; margin-bottom: 22px; }
+  .status {
+    display: inline-flex; align-items: center; gap: 9px;
+    color: #e5c779; font-size: 14px; font-weight: 600;
+    background: rgba(201,163,74,.08);
+    border: 1px solid rgba(201,163,74,.28);
+    padding: 10px 18px; border-radius: 999px;
+    margin-bottom: 24px;
+  }
+  .spinner {
+    width: 15px; height: 15px; border-radius: 50%;
+    border: 2px solid rgba(201,163,74,.3); border-top-color: #e5c779;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .tries { color: #7a8290; font-size: 12px; margin-bottom: 22px; min-height: 16px; }
+  a.btn {
+    display: inline-block;
+    background: #c9a34a; color: #0a0c10;
+    text-decoration: none; font-weight: 700; font-size: 14.5px;
+    padding: 12px 30px; border-radius: 12px;
+    transition: transform .15s ease;
+  }
+  a.btn:active { transform: scale(.97); }
+  .safe {
+    margin-top: 26px; color: #7a8290; font-size: 11.5px;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="shield" aria-hidden="true">🛡️</div>
+    <h1>الخادم يستعد للعمل من جديد</h1>
+    <p class="desc">
+      تعذّر الوصول إلى خادم درعك في هذه اللحظة — غالباً ما هو يعيد تشغيل نفسه تلقائياً.<br />
+      لا تقلق: <strong>سجل فحوصاتك محفوظ على جهازك ولن يضيع شيء</strong>.
+      سنعيد الاتصال تلقائياً بمجرد جاهزيته.
+    </p>
+    <div class="status"><span class="spinner" aria-hidden="true"></span> جارٍ إعادة الاتصال تلقائياً…</div>
+    <div class="tries" id="tries"></div>
+    <a class="btn" href="/" id="retry">إعادة المحاولة الآن</a>
+    <div class="safe"><span aria-hidden="true">🔒</span> درعك يعمل محلياً — خصوصيتك محفوظة دائماً</div>
+  </main>
+
+<script>
+  // نبضة عبر /api/ping — لا يعترضها كاش الـ Service Worker (network فقط)
+  var tries = 0;
+  var box = document.getElementById("tries");
+
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+
+  function check() {
+    tries++;
+    if (box) box.textContent = "المحاولة رقم " + pad(tries) + " — نتحقق كل 5 ثوانٍ";
+    fetch("/api/ping?_=" + Date.now(), { cache: "no-store" })
+      .then(function (r) {
+        if (r.ok) {
+          if (box) box.textContent = "عاد الاتصال! جارٍ فتح درعك…";
+          setTimeout(function () { location.replace("/"); }, 600);
+        }
+      })
+      .catch(function () { /* الخادم لم يجهز بعد */ });
+  }
+
+  setInterval(check, 5000);
+  setTimeout(check, 800);
+
+  // إن عادت الشبكة في الجهاز، افحص فوراً
+  window.addEventListener("online", check);
+  document.getElementById("retry").addEventListener("click", function (e) {
+    e.preventDefault();
+    location.replace("/");
+  });
+</script>
+</body>
+</html>

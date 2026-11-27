@@ -1,0 +1,539 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-cairo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, monospace;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/*
+ * هوية GHOST PROTOCOL — كحلي سيبراني وأبيض تكتيكي
+ * توحيد المقاييس اللونية: ألوان الحالة (أخضر النجاح، الذهبي للتحذير، الأحمر للخطر)
+ * وألوان هوية الأقسام (البنفسجي/السيان السابقان) تتحول جميعاً إلى عائلة الذهب الخامس
+ * حتى تظهر المنصة بهوية موحدة فاخرة دون تغيير أي منطق أو دلالة.
+ */
+@theme {
+  /* أخضر النجاح والأمان — #36B37E */
+  --color-emerald-100: #cef3e2;
+  --color-emerald-200: #a5e5c7;
+  --color-emerald-300: #7cd6ac;
+  --color-emerald-400: #36b37e;
+  --color-emerald-500: #2aa06e;
+
+  /* كهرماني تكتيكي — للتحذير الأمني الوظيفي فقط (مشبوهة/تنبيه) */
+  --color-amber-100: #f5ecd9;
+  --color-amber-200: #ecd9ad;
+  --color-amber-300: #e2c07c;
+  --color-amber-400: #d9a94e;
+  --color-amber-500: #b98a35;
+  --color-yellow-200: #ecd9ad;
+  --color-yellow-300: #d9a94e;
+  --color-yellow-500: #b98a35;
+
+  /* نحاسي مصقول — الخطورة المرتفعة بين الذهبي والأحمر */
+  --color-orange-300: #f0a45c;
+  --color-orange-400: #de8440;
+  --color-orange-500: #c46a2a;
+
+  /* أحمر الخطر — #E5484D */
+  --color-red-50: #fdecec;
+  --color-red-100: #fbdada;
+  --color-red-200: #f6c2c4;
+  --color-red-300: #f09497;
+  --color-red-400: #e5484d;
+  --color-red-500: #d63c41;
+  --color-red-600: #c8353a;
+
+  /* زخرفية الأقسام → فضية جليدية — ثانوية النظام لا تنافس الأبيض النشط */
+  --color-violet-100: #eef4ff;
+  --color-violet-200: #d6e2f5;
+  --color-violet-300: #b9c8e0;
+  --color-violet-400: #9aacc7;
+  --color-violet-500: #7d90b0;
+  --color-violet-600: #5a6d8f;
+  --color-cyan-100: #eef4ff;
+  --color-cyan-200: #d6e2f5;
+  --color-cyan-300: #b9c8e0;
+  --color-cyan-400: #9aacc7;
+  --color-cyan-500: #7d90b0;
+  --color-cyan-600: #5a6d8f;
+  --color-teal-100: #eef4ff;
+  --color-teal-200: #d6e2f5;
+  --color-teal-300: #b9c8e0;
+  --color-teal-400: #9aacc7;
+  --color-teal-500: #7d90b0;
+  --color-teal-600: #5a6d8f;
+
+  /* محايدات موحّدة — الثانوي #9AACC7 والحدود #293C58 */
+  --color-slate-300: #b8c5d9;
+  --color-slate-400: #9aacc7;
+  --color-slate-500: #7688a5;
+  --color-zinc-200: #d9e2f0;
+  --color-zinc-300: #b8c5d9;
+  --color-zinc-400: #9aacc7;
+  --color-zinc-500: #7688a5;
+}
+
+:root {
+  --radius: 0.625rem;
+  /* GHOST PROTOCOL — كحلي عميق وأبيض تكتيكي */
+  --background: #050c1c;
+  --foreground: #f4f7ff;
+  --card: #101d32;
+  --card-foreground: #f4f7ff;
+  --popover: #0b1629;
+  --popover-foreground: #f4f7ff;
+  --primary: #f4f7ff;
+  --primary-foreground: #050c1c;
+  --secondary: #0b1629;
+  --secondary-foreground: #f4f7ff;
+  --muted: #0b1629;
+  --muted-foreground: #9aacc7;
+  --accent: #1b3555;
+  --accent-foreground: #f4f7ff;
+  --destructive: #e5484d;
+  --border: rgb(41 60 88 / 72%);
+  --input: rgb(41 60 88 / 85%);
+  --ring: #f4f7ff;
+  --chart-1: #f4f7ff;
+  --chart-2: #36b37e;
+  --chart-3: #e5484d;
+  --chart-4: #d9a94e;
+  --chart-5: #9aacc7;
+  --sidebar: #0b1629;
+  --sidebar-foreground: #f4f7ff;
+  --sidebar-primary: #f4f7ff;
+  --sidebar-primary-foreground: #050c1c;
+  --sidebar-accent: #1b3555;
+  --sidebar-accent-foreground: #f4f7ff;
+  --sidebar-border: rgb(41 60 88 / 72%);
+  --sidebar-ring: #f4f7ff;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    /* وهج أبيض خافت أعلى الصفحة وكحلي أعمق أسفلها — HUD هادئ */
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -18%, rgb(244 247 255 / 5%), transparent),
+      radial-gradient(ellipse 55% 35% at 88% 108%, rgb(27 53 85 / 45%), transparent);
+  }
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+  }
+  ::selection {
+    background: rgb(244 247 255 / 26%);
+    color: #f4f7ff;
+  }
+  /* البطاقات: لمعة علوية شعرية + ظل عميق أنيق */
+  [data-slot="card"] {
+    box-shadow:
+      inset 0 1px 0 0 rgb(154 172 199 / 6%),
+      0 18px 50px -24px rgb(0 0 0 / 62%);
+  }
+}
+
+/* شريط تمرير فضي خافت */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgb(154 172 199 / 28%);
+  border-radius: 8px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgb(154 172 199 / 48%);
+}
+
+/* بطاقة الهيرو بتوهج ذهبي خافت — قص أفقي يمنع التمرير الجانبي على الجوال */
+.hero-glow {
+  position: relative;
+  overflow-x: clip;
+}
+.hero-glow::before {
+  content: "";
+  position: absolute;
+  inset: -40px;
+  background: radial-gradient(
+    ellipse 60% 60% at 50% 30%,
+    rgb(244 247 255 / 9%),
+    transparent 70%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ===== أدوات الهوية الفاخرة ===== */
+
+/* نص أبيض تكتيكي متدرج للعناوين الكبرى — الاسم التاريخي gold-text محفوظ */
+.gold-text {
+  background: linear-gradient(165deg, #ffffff 0%, #dbe6f8 42%, #9aacc7 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* v3.6.1 — مسافة تمرير ديناميكية: عنوان كل وجهة يظهر تحت الشريط الثابت
+   مهما تغيّر ارتفاعه (التفاف نص، عرض شاشة) — تُحدّثه Tرويسة التطبيق نفسها
+   عبر ResizeObserver، ويضمن scrollIntoView والروابط الهاشية معاً. */
+section[id] {
+  scroll-margin-top: var(--deraak-scroll-mt, 6rem);
+}
+
+/* تركيز مرئي موحد لكل العناصر التفاعلية — لوحة المفاتيح لا تضيع في الصفحة */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* زجاجية خفيفة أنيقة للأشرطة العلوية */
+.glass {
+  /* عتامة مرتفعة: أداة التصغير قد تُسقط الضباب الخلفي،
+     والخلفية شبه المصمتة تمنع ظهور المحتوى المارّ خلف الشريط */
+  background: rgb(5 12 28 / 88%);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+}
+
+/* ظل عميق فاخر للعناصر البارزة */
+.lux-shadow {
+  box-shadow:
+    0 24px 70px -28px rgb(0 0 0 / 70%),
+    0 6px 20px -10px rgb(0 0 0 / 45%);
+}
+
+/* خط ذهبي شعري فاصل */
+.gold-hairline {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(154 172 199 / 50%), transparent);
+}
+
+/* بطاقة بارزة بلمعة علوية ذهبية — تُركب على Card العادي */
+.card-lux {
+  position: relative;
+}
+.card-lux::before {
+  content: "";
+  position: absolute;
+  inset-inline: 1.5rem;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(154 172 199 / 42%), transparent);
+  pointer-events: none;
+}
+
+/* ===== طبقة الفخامة النهائية ===== */
+
+/* زر أبيض تكتيكي — تدرج من الأبيض إلى الفضي مع توهج هادئ (الاسم التاريخي محفوظ) */
+.btn-gold {
+  background: linear-gradient(180deg, #ffffff 0%, #dbe6f8 55%, #b9c8e0 100%);
+  color: #050c1c;
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 40%),
+    inset 0 -1px 0 0 rgb(0 0 0 / 18%),
+    0 10px 30px -12px rgb(154 172 199 / 45%);
+  transition:
+    filter 0.25s ease,
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.btn-gold:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 32%),
+    inset 0 -1px 0 0 rgb(0 0 0 / 18%),
+    0 14px 36px -12px rgb(154 172 199 / 55%);
+}
+.btn-gold:active:not(:disabled) {
+  transform: translateY(0);
+  filter: brightness(0.97);
+}
+.btn-gold:disabled {
+  filter: saturate(0.4) brightness(0.75);
+}
+
+/* زر ثانوي تكتيكي — إطار فضي شفاف وزجاجية كحلية */
+.btn-lux {
+  border: 1px solid rgb(154 172 199 / 35%);
+  background: rgb(154 172 199 / 8%);
+  color: #d9e4f7;
+  transition:
+    background 0.25s ease,
+    border-color 0.25s ease,
+    transform 0.25s ease;
+}
+.btn-lux:hover {
+  background: rgb(154 172 199 / 16%);
+  border-color: rgb(154 172 199 / 55%);
+}
+
+/* عنوان علوي صغير — سطر تعريف ذهبي فوق العناوين الكبيرة */
+.kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #9aacc7;
+}
+.kicker::before {
+  content: "";
+  width: 1.75rem;
+  height: 1px;
+  background: linear-gradient(90deg, rgb(154 172 199 / 85%), transparent);
+}
+
+/* تعليمة بسيطة تحترم تقليل الحركة */
+@media (prefers-reduced-motion: reduce) {
+  .btn-gold,
+  .btn-lux {
+    transition: none;
+  }
+  .btn-gold:hover:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* ===== انتقالات مشاة الـ Shell ===== */
+
+/* دخول المشاة النشطة: ظهور وارتفاع ناعم — بلا مبالغة */
+.view-enter {
+  animation: view-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-enter {
+    animation: none;
+  }
+}
+
+/* ===== هزّة رفض رمز PIN في نافذة القفل المزدوج ===== */
+.animate-shake {
+  animation: pin-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+@keyframes pin-shake {
+  10%,
+  90% {
+    transform: translateX(-1px);
+  }
+  20%,
+  80% {
+    transform: translateX(2px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-4px);
+  }
+  40%,
+  60% {
+    transform: translateX(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-shake {
+    animation: none;
+  }
+}
+
+/* ===== وضع تقليل الحركة والتوهج (تفضيلات الأمان المتقدمة) ===== */
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+html.reduce-motion .animate-ping,
+html.reduce-motion .animate-pulse {
+  animation: none !important;
+}
+
+/* ===== الشريط السفلي العائم — دخول ناعم (رفع فقط — التوسيط عبر flex بلا transform) ===== */
+.bottom-nav-enter {
+  animation: bottom-nav-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes bottom-nav-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav-enter {
+    animation: none;
+  }
+}
+
+/* ===== نظام الإشعارات (sonner) — لا يلتقط اللمس وهي فارغة =====
+   الحاوية الثابتة (ol[data-sonner-toaster]) كانت تطفو فوق الشريط السفلي
+   بـ pointer-events:auto حتى بلا إشعارات، فتبتلع اللمسات فوق المحتوى
+   والكبسولة («تجمد اللمس»). نمرّر اللمس للحاوية وعناصرها الميتة،
+   ويبقى الالتقاط للإشعار المرئي نفسه فقط. */
+ol[data-sonner-toaster],
+ol[data-sonner-toaster] li {
+  pointer-events: none !important;
+}
+ol[data-sonner-toaster] [data-sonner-toast],
+ol[data-sonner-toaster] [data-sonner-toast] * {
+  pointer-events: auto !important;
+}
+
+/* ===== GHOST PROTOCOL — طبقة مؤثرات HUD تكتيكية =====
+   خفيفة ووظيفية، كلها تُوقف مع prefers-reduced-motion وحاوية reduce-motion */
+
+/* رادار 360° — دوران مستمر للمسح الضوئي */
+@keyframes ghost-radar-spin {
+  to { transform: rotate(360deg); }
+}
+.ghost-radar {
+  animation: ghost-radar-spin 7s linear infinite;
+  transform-origin: 50% 50%;
+}
+
+/* شبكة إلكترونية تتحرك بهدوء */
+@keyframes ghost-grid-pan {
+  to { background-position: 44px 44px; }
+}
+.ghost-grid {
+  background-image:
+    linear-gradient(rgb(41 60 88 / 38%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(41 60 88 / 38%) 1px, transparent 1px);
+  background-size: 44px 44px;
+  animation: ghost-grid-pan 6s linear infinite;
+}
+
+/* خط مسح ضوئي عمودي خافت */
+@keyframes ghost-scan {
+  0% { transform: translateY(-120%); }
+  100% { transform: translateY(620%); }
+}
+.ghost-scanline {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 14%;
+  background: linear-gradient(180deg, transparent, rgb(244 247 255 / 8%), transparent);
+  animation: ghost-scan 4.2s linear infinite;
+  pointer-events: none;
+}
+
+/* نبض نواة GHOST AI */
+@keyframes ghost-pulse {
+  0%, 100% { opacity: 0.45; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.14); }
+}
+.ghost-pulse {
+  animation: ghost-pulse 2.6s ease-in-out infinite;
+}
+
+/* مؤشر طرفية وامض */
+@keyframes ghost-caret {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.terminal-caret {
+  animation: ghost-caret 1.05s steps(1) infinite;
+}
+
+/* وميض نقطة اتصال HUD */
+@keyframes ghost-dot {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+.ghost-dot {
+  animation: ghost-dot 2s ease-in-out infinite;
+}
+
+/* دخول بطاقات الوحدات — صعود خفيف متتابع */
+@keyframes ghost-module-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.ghost-module {
+  animation: ghost-module-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghost-radar,
+  .ghost-grid,
+  .ghost-pulse,
+  .terminal-caret,
+  .ghost-dot,
+  .ghost-module {
+    animation: none !important;
+  }
+  .ghost-scanline {
+    display: none !important;
+  }
+}
+html.reduce-motion .ghost-radar,
+html.reduce-motion .ghost-grid,
+html.reduce-motion .ghost-pulse,
+html.reduce-motion .terminal-caret,
+html.reduce-motion .ghost-dot,
+html.reduce-motion .ghost-module {
+  animation: none !important;
+}
+html.reduce-motion .ghost-scanline {
+  display: none !important;
+}

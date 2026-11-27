@@ -1,0 +1,592 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// بلاغ مجتمعي عن رابط / رقم / رسالة نصب
+model ThreatReport {
+  id          String   @id @default(cuid())
+  kind        String // "url" | "phone" | "message"
+  value       String // الرابط أو الرقم أو مقتطف الرسالة
+  category    String // نوع الاحتيال (انتحال جهة، جوائز وهمية، ...)
+  description String? // تفاصيل إضافية من المُبلِّغ
+  severity    String // "dangerous" | "suspicious" | "low"
+  reporter    String // اسم مُبلِّغ مجهول
+  verified    Boolean  @default(false) // توافق تاريخي مع status === "confirmed"
+  status      String   @default("pending") // توثيق البلاغ: pending بانتظار المراجعة | confirmed مؤكد | rejected مرفوض
+  reviewedAt  DateTime? // تاريخ ووقت مراجعة الفريق
+  reviewedBy  String?   // من راجع البلاغ
+  reference   String?  @unique // مرجع عام مثل PB-4F7K2Q للبلاغات الجديدة — البلاغات القديمة بلا مرجع ولا رمز حذف
+  deletionPinHash String? // HMAC-SHA256 لرمز الحذف الذاتي — الرمز نفسه يُعرض مرة واحدة ولا يُخزَّن نصاً
+  authorityProcessingStartedAt DateTime? // بداية المعالجة الرسمية من workflow الجهة المختصة حصراً — تقفل الحذف الذاتي نهائياً
+  ownerId     String? // مالك البلاغ — يُثبت من جلسة الخادم أو ربط مُتحقق (مرجع + رمز) بموافقة صاحبه. null = مجهول
+  owner       User?   @relation("threatOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownedAt     DateTime? // تاريخ ربط البلاغ بحساب مالكه
+  createdAt   DateTime @default(now())
+
+  @@index([kind, value])
+  @@index([ownerId])
+  @@index([createdAt])
+  @@index([status])
+}
+
+// سجل كل عملية فحص تُجرى داخل التطبيق (للإحصائيات + سجل المستخدم المتزامن)
+model CheckLog {
+  id        String    @id @default(cuid())
+  kind      String // "url" | "phone" | "message"
+  // v3.4.6 — قيمة نقية حصراً: الرسالة لا تدخل نصاً إطلاقاً (وصف عام)، الرابط
+  // بمضيفه حصراً، والرقم مقنّع بآخر 4 أرقام — الصفوف القديمة نُقِّيت بالترحيل.
+  value     String
+  // v3.4.6 — خلاصة بنائية آمنة للرسائل (عدد روابط/أرقام/الطول) بلا أي محتوى
+  summary   String?
+  verdict   String // "safe" | "suspicious" | "dangerous"
+  score     Int // درجة الخطر 0-100
+  clientId  String? // معرّف مجهول ثابت للمتصفح — يُعيد سجل فحوصات صاحبه فقط دون حسابات أو بيانات شخصية
+  // v3.4.6 — سياسة احتفاظ معلنة: الصف يُحذف فعلياً بعد انقضائه (افتراضي 30 يوماً)
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([verdict])
+  @@index([clientId, createdAt])
+}
+
+// الحسابات الرسمية الموثقة على المنصات الاجتماعية — يستخدمها محرك التحقق «أوسرة وورم»
+// لتمييز الحساب الرسمي من انتحال الشخصية عند تحليل الرسائل
+model VerifiedAccount {
+  id          String   @id @default(cuid())
+  platform    String // instagram | twitter | tiktok | youtube
+  username    String // الاسم الرسمي على المنصة (مخزَّن بأحرف صغيرة للمطابقة)
+  displayName String? // الاسم المعروض الرسمي إن وجد
+  source      String   @default("OsraWorm Internal DB") // مصدر التوثيق
+  createdAt   DateTime @default(now())
+
+  @@unique([platform, username])
+  @@index([platform])
+}
+
+// تقرير الفحص الشامل للروابط — النتائج الكاملة لكل اختبار
+model UrlScan {
+  id              String    @id @default(cuid())
+  url             String // الرابط الذي فُحص
+  host            String // النطاق (للتجميع والمقارنة السريعة)
+  score           Int // الدرجة 0-100
+  verdict         String // safe | suspicious | dangerous
+  tier            String // low | limited | medium | high | critical
+  badge           String? // مستوى العلامة: official | verified | partial
+  badgeMark       String? // علامة التوثيق: verified ✓ | partial ⚠ | failed ✕ | unverified ؟
+  badgeEvidence   String? // نوع الأدلة التي بُنيت عليها العلامة
+  badgeVerifiedAt DateTime? // تاريخ ووقت منح العلامة
+  badgeRecheckAt  DateTime? // موعد إعادة المراجعة أو انتهاء الصلاحية
+  reportJson      String // التقرير الكامل (JSON) لإعادة العرض دون إعادة فحص — منقّى (مضيف حصراً)
+  createdAt       DateTime  @default(now())
+  // v3.6.1 — انتهاء الاحتفاظ وفق سياسة سجل الفحوصات؛ NULL = صف قديم بانتظار المسح التصحيحي
+  expiresAt       DateTime?
+
+  @@index([host])
+  @@index([createdAt])
+  @@index([badgeMark])
+}
+
+// ═══ مركز مكافحة الابتزاز الإلكتروني ═══
+
+// بلاغ ابتزاز سرّي/مجهول — الحد من البيانات بالتصميم: لا اسم ولا رقم هاتف إلزاميان
+model BlackmailReport {
+  id           String    @id @default(cuid())
+  reference    String    @unique // مرجع عام مثل AB-4F7K2Q — يُستخدم للتتبع
+  accessHash   String // sha256 لرمز التتبع — الرمز نفسه يُعرض مرة واحدة ولا يُخزَّن نصاً
+  category     String // نوع الحالة (تهديدات، ابتزاز، تهديد بصور حميمة، ...)
+  platform     String // المنصة التي حدثت عبرها
+  description  String // وصف الحدث — بلا أي بيانات تعريفية إلزامية
+  suspectHint  String? // حساب/رابط المشتبه به — اختياري
+  incidentDate DateTime? // تاريخ الحادث — اختياري
+  contactPref  String    @default("none") // none | email | messenger | inapp
+  contactValue String? // قناة تواصل اختيارية يحددها صاحب البلاغ بنفسه
+  status       String    @default("received") // received | review | action | resolved
+  riskLevel    String? // التصنيف الآلي المبدئي: ai-low | ai-medium | ai-high | ai-urgent — مؤشر مساعد لا يقرر وحده
+  riskJson     String? // تقرير التصنيف الآلي الكامل (JSON) — عوامل ودرجة وملخص
+  timelineJson String    @default("[]") // دفتر أحداث البلاغ (JSON)
+  messagesJson String    @default("[]") // رسائل دعم خاصة من فريق المراجعة (JSON)
+  source       String    @default("form") // form النموذج الكلاسيكي | assistant مساعد درعك المحادثي
+  consentReferral Boolean @default(false) // موافقة صريحة منفصلة على الإحالة المستقبلية لجهة مختصة — لا تُحدد مسبقاً
+  assistantJson String? // ملخص إجابات محادثة المساعد (JSON) — سياق المراجعة دون بيانات تعريفية
+  contentHash   String? // v3.5.1 — بصمة هوية+محتوى لمنع التكرار الخادمي (لا عكسية، لا IP خام)
+  deletionPinHash String? // HMAC-SHA256 لرمز الحذف الذاتي — الرمز نفسه يُعرض مرة واحدة ولا يُخزَّن نصاً. بلاغات ما قبل v3.1 بلا رمز (لا حذف ذاتي لها)
+  authorityProcessingStartedAt DateTime? // بداية المعالجة الرسمية من workflow الجهة المختصة حصراً — تقفل الحذف الذاتي نهائياً ولا يزيلها أي مسؤول عادي
+  ownerId     String? // مالك البلاغ — يُثبت من جلسة الخادم أو ربط مُتحقق (مرجع + رمز تتبع أو حذف) بموافقة صاحبه. null = مجهول
+  owner       User?   @relation("blackmailOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownedAt     DateTime? // تاريخ ربط البلاغ بحساب مالكه
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([ownerId])
+
+  @@index([contentHash, createdAt])
+}
+
+// حالة إحالة/مراجعة لدى بوابة الجهة الأمنية (وضع تجريبي حتى تعقد الشراكة الرسمية)
+// - الحالات التجريبية (isDemo=true): بيانات اصطناعية كاملة للعرض والاختبار.
+// - الإحالات الحقيقية (isDemo=false): تُسجَّل عند موافقة صاحب البلاغ، ولا تُعرض
+//   تفاصيلها في البوابة التجريبية — عدّاد فقط حتى تفعيل التعاون الرسمي.
+model AuthorityCase {
+  id               String   @id @default(cuid())
+  refCode          String   @unique // مرجع الحالة لدى البوابة مثل NC-2025-014
+  title            String // عنوان مجهول للفرز (بلا بيانات تعريفية)
+  category         String // نوع الحالة
+  platform         String? // المنصة إن وجدت
+  priority         String   @default("medium") // low | medium | high | critical
+  status           String   @default("received") // الثمانية الموثقة في البوابة
+  assignedReviewer String? // المراجع المكلف (أسماء افتراضية في الوضع التجريبي)
+  linkedReportRef  String? // مرجع البلاغ الحقيقي المرتبط (إن وُجد) — لا يُعرض في العرض التجريبي
+  isDemo           Boolean  @default(true) // تجريبي = بيانات اصطناعية
+  timelineJson     String   @default("[]") // دفتر أحداث الحالة (JSON)
+  notesJson        String   @default("[]") // ملاحظات المراجعين الداخلية (JSON)
+  commsJson        String   @default("[]") // سجل التواصل مع صاحب البلاغ (JSON)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([status])
+  @@index([isDemo, createdAt])
+}
+
+// أسرار الخادم المُتينة — تُنشأ كسولياً وتدوم مع قاعدة البيانات عبر إعادة البناء.
+// حالياً: سر HMAC لرموز الحذف الذاتي (DELETION_PIN_SECRET يتجاوزه إن عُرّف في البيئة).
+model ServerSecret {
+  key       String   @id
+  value     String
+  createdAt DateTime @default(now())
+}
+
+// دليل رقمي في الخزانة الخاصة — بلا عنوان عام إطلاقاً،
+// لا يُقدَّم محتوى الملف إلا عبر واجهة تتحقق من مفتاح خزانة صالح
+model EvidenceFile {
+  id           String   @id @default(cuid())
+  vaultKeyHash String // sha256 لمفتاح الخزانة — المفتاح نفسه لا يغادر جهاز صاحبه أبداً
+  fileName     String
+  mimeType     String
+  sizeBytes    Int      @default(0)
+  category     String // لقطة شاشة | صورة | مستند | رابط | أخرى
+  linkUrl      String? // إن كان الدليل رابطاً بدل ملف
+  note         String? // ملاحظة صاحب الخزانة
+  reportRef    String? // مرجع البلاغ المرفق به إن وُجد
+  data         Bytes? // محتوى الملف — مشفَّر AES-256-GCM من v3.4.6 (IV+CT+Tag)؛ لا يُعرض عبر عنوان عام ولا يُنشر أبداً
+  // v3.4.6 — نسخة مفتاح التشفير: 0 = صف قديم نصي (يُهجَّر بالسكربت الموثق)،
+  // >0 = مشفَّر بنسخة المفتاح المعنية (تدوير عبر EVIDENCE_ENCRYPTION_KEY_VERSION)
+  encVersion   Int      @default(0)
+  // v3.5.0 — جنائية رقمية: بصمة SHA-256 للبايتات الأصلية وقت الاستلام (سلامة
+  // المادة لا أصالة المصدر) + بيانات وصفية آمنة مستخرجة محلياً (JSON بلا محتوى)
+  sha256       String?
+  metaJson     String?
+  uploadedAt   DateTime @default(now())
+
+  @@index([vaultKeyHash, uploadedAt])
+}
+
+// v3.5.0 — سجل سلسلة العهدة: كل لمسة للدليل (استلام/فك/عرض/تصدير/حذف) تُسجَّل
+// ببصمة مفتاح الخزانة والسبب المعلن — تدقيق مالك الدليل حصراً، بلا أي محتوى.
+model EvidenceCustodyEvent {
+  id           String   @id @default(cuid())
+  evidenceId   String
+  vaultKeyHash String
+  action       String // intake | view | export-victim | export-handoff | delete
+  reason       String?
+  createdAt    DateTime @default(now())
+
+  @@index([evidenceId, createdAt])
+  @@index([vaultKeyHash, createdAt])
+}
+
+// v3.5.0 — خط زمني جنائي: أحداث صاحب الخزانة + مرجعية أدلة — ما أدخله
+// المستخدم يظهر بوسم «ادعاء غير موثق» ما لم يرتبط بدليل ببصمة مثبتة.
+model ForensicTimelineEvent {
+  id           String   @id @default(cuid())
+  vaultKeyHash String
+  label        String
+  occurredAt   DateTime
+  source       String   @default("user") // user | evidence
+  evidenceId   String?
+  createdAt    DateTime @default(now())
+
+  @@index([vaultKeyHash, occurredAt])
+}
+
+// طلب مساندة سرّي — دعم إرشادي/أمني بلا بيانات تعريفية إلزامية
+model AssistanceRequest {
+  id           String   @id @default(cuid())
+  reference    String   @unique
+  accessHash   String
+  topic        String // نوع المساندة المطلوبة
+  message      String
+  contactPref  String   @default("none")
+  contactValue String?
+  status       String   @default("received")
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ═══ حساب المستخدم — هوية درعك الأساسية ═══
+
+// مستخدم مسجل — منذ v3.3: دخول بكلمة مرور (Argon2id) عبر معرف أو هاتف موثق،
+// أو حساب Google موثق من الخادم. التواصل اختياري للاستعادة والعرض.
+model User {
+  id          String        @id @default(cuid())
+  name        String // الاسم الكامل — 2-60 حرفاً
+  contact     String?       @unique // رقم هاتف أو بريد إلكتروني — مُطبَّع (أحرف صغيرة للبريد). اختياري منذ v3.3
+  contactType String        @default("none") // "phone" | "email" | "none" — مشتق من صيغة التواصل
+  avatar      String? // صورة شخصية (data URL مضغوط من العميل ≤ 300KB) — اختيارية
+  username    String?       @unique // معرف الدخول اليدوي — 3-32 حرفاً لاتينياً/رقماً/_
+  passwordHash String? // Argon2id — لا كلمة مرور نصاً إطلاقاً. null = حساب Google أو حساب قديم قبل v3.3
+  role        String        @default("user") // user | moderator | admin — صلاحيات الإدارة
+  status      String        @default("active") // active | suspended | banned — الحالة الإشرافية
+  promotedAt  DateTime? // ═══ v3.4.1 — تاريخ التعيين الإشرافي الأخير (null = مستخدم عادي) — إضافة لا تمس بيانات قائمة
+  phoneVerifiedAt DateTime? // توثيق ملكية الهاتف عبر رمز تحقق — شرط الدخول برقم الهاتف
+  // ═══ v3.3.5 — التحقق بخطوتين (TOTP) إلزامي لحسابات الإشراف ═══
+  totpSecretEnc    String?   // AES-256-GCM — سر TOTP مشفّر، لا نص سري في القاعدة أبداً
+  totpEnabledAt    DateTime? // null = معلّق/غير مفعّل — مشرف بلا تفعيل لا يحصل على جلسة
+  totpLastCodeHash String?   // sha256 لآخر رمز توتب ناجح — منع إعادة الاستخدام داخل النافذة
+  totpFailCount    Int       @default(0)
+  totpLockUntil    DateTime?
+  backupCodes      BackupCode[]
+  suspendedUntil DateTime? // نهاية التعليق المؤقت إن وُجد
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  sessions    UserSession[]
+  identities  AuthIdentity[]
+  threatReports    ThreatReport[]    @relation("threatOwner")
+  blackmailReports BlackmailReport[] @relation("blackmailOwner")
+  moderationTarget  ModerationEvent[] @relation("modTarget")
+  moderationActor   ModerationEvent[] @relation("modActor")
+  appeals        Appeal[] @relation("appealOwner")
+  appealDecided  Appeal[] @relation("appealDecider")
+  abuseFlagReviews AbuseFlag[] @relation("abuseFlagReviewer")
+
+  @@index([createdAt])
+  @@index([status])
+  // v3.6.1 — رموز التوثيق الصادرة لهذا الحساب
+  verificationCodes VerificationCode[] @relation("verificationCodeOwner")
+}
+
+// رمز احتياطي للتحقق بخطوتين — يُخزن hash فقط ويُستهلك مرة واحدة (فقدان الهاتف)
+model BackupCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String    @unique
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// جلسة دخول — رمز عشوائي يُخزَّن مجزّأً (sha256) والرمز الخام لا يُحفظ أبداً
+model UserSession {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique // sha256 للرمز — الرمز الخام يعيش في كوكي HttpOnly وحده
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime? // صلاحية مطلقة — null = جلسة قديمة قبل v3.3 وتُعدّ منتهية
+  revokedAt  DateTime? // إبطال صريح: خروج أو تدوير أو حظر
+  ipHash     String? // بصمة HMAC لعنوان الجلسة — للتحقيق الأمني فقط، بلا نص IP
+  userAgent  String? // وصف المتصفح المختصر
+  // ═══ v3.3.7 — ضمان MFA لكل جلسة إشرافية ═══
+  // مؤشر خادمي: يُضبط حصراً بعد نجاح تحقق TOTP/احتياطي فعلي داخل هذه الجلسة.
+  // لا يُقرأ من العميل ولا من الكوكي — supervisorFrom() يشترطه لكل صلاحية إشرافية،
+  // فجلسة صادرة قبل تفعيل MFA (كلمة مرور فقط) لا تصلح للإشراف مهما كان دور صاحبها.
+  mfaVerifiedAt DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ═══ v3.3.7 — مخزن معدل مشترك ذري (نشر متعدد المثيلات) ═══
+// خلية عدّ لنافذة منزلقة بمفتاح حر. التحديث ذري عبر Upsert واحد (INSERT ON
+// CONFLICT) — يتفقّد المثيلات على ملف SQLite الواحد. مفعّل بـ RATE_LIMIT_BACKEND=db؛
+// الافتراضي ذاكرة داخلية لكثافة نشر المثيل الواحد. المفتاح بصمة hash — لا معرف
+// نصي ولا مفتاح API خام في القاعدة أبداً.
+model RateLimitBucket {
+  key         String   @id // مفتاح مضغوط (بصمة HMAC/sha256) — لا قيمة حساسة خام
+  count       Int      @default(0)
+  windowStart DateTime @default(now()) // بداية النافذة الحالية
+  updatedAt   DateTime @updatedAt
+
+  @@index([updatedAt])
+}
+
+// ═══ v3.4.3 — مختبر الأمن الأخلاقي: تحقق ملكية النطاق + سجل أحداث الحدث ═══
+// التحدي رمز عشوائي يُنشر TXT أو .well-known — يثبت التحكم بالاتصال بالعلامة.
+// النطاق يُخزن نصاً (اسم نطاق معلن بطبيعته وليس بيانات شخصية)؛ IP الطالب بصمة حصراً.
+// لا يُخزَّن أي محتوى فحص — الأحداث بيانات حدث فقط (نوع/نطاق/نتيجة/وقت).
+model LabVerification {
+  id              String    @id @default(cuid())
+  domain          String // النطاق المراد إثبات التحكم به — منخفض الأحرف منسّق
+  token           String // الرمز المطلوب نشره: deraak-verify=<hex>
+  status          String // pending | verified | revoked
+  method          String? // txt | well-known — طريقة الإثبات الناجحة
+  requesterIpHash String? // بصمة HMAC للطالب — لا IP خام
+  requestedAt     DateTime  @default(now())
+  expiresAt       DateTime // انتهاء التحدي (ساعتان)
+  verifiedAt      DateTime?
+  lastUsedAt      DateTime? // آخر فحص نشط مفوض على هذا النطاق
+
+  @@unique([domain, status, token])
+  @@index([domain, status])
+  @@index([expiresAt])
+}
+
+// أحداث المختبر على مستوى الحدث — للمالك فقط، بلا محتوى فحوصات ولا ملفات
+model LabEvent {
+  id        String   @id @default(cuid())
+  kind      String // verify-request | verify-success | verify-fail | headers-inspect | static-review | kill-switch | ssrf-block
+  domain    String? // النطاق المصّرح به إن وُجد
+  outcome   String // allowed | rejected | failed | completed
+  detail    String   @default("") // وصف عام قصير — بلا محتوى حساس
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ═══ v3.3 — مصادقة قوية، ملكية البلاغات، الإشراف والتدقيق ═══
+
+// هوية دخول خارجية موثقة من الخادم (Google) — لا يُقبل أبداً ملف تعريف
+// قادم من العميل كإثبات هوية؛ الارتباط يُبنى بعد التحقق من ID Token فقط
+model AuthIdentity {
+  id                String   @id @default(cuid())
+  provider          String // "google"
+  providerAccountId String // sub من ID Token بعد التحقق الموقّع
+  email             String? // بريد Google للعرض فقط — لا يُستخدم بوصفه تواصلاً موثقاً
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+// رموز تحقق قصيرة العمر (توثيق الهاتف، استعادة كلمة المرور) —
+// يُخزَّن تجزئة الرمز فقط مع عدّاد محاولات وانتهاء صريح
+model VerificationCode {
+  id         String    @id @default(cuid())
+  purpose    String // phone-verify | password-reset
+  identifier String // الهاتف مُطبَّعاً أو البريد — معرّف الاستلام
+  codeHash   String // sha256(سر الخادم + الرمز) — الرمز نفسه لا يُخزَّن
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+  // v3.6.1 — ربط الرمز بمالك الطلب: رمز مستخدم لا يُعكِّس رمز مستخدم آخر لنفس الرقم،
+  // والتحقق عند التأكيد لا ينظر إلا لرموز صاحب الجلسة. null = تدفقات ما قبل الدخول (استعادة كلمة المرور).
+  userId     String?
+  user       User?     @relation("verificationCodeOwner", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([purpose, identifier])
+  @@index([purpose, userId]) // v3.6.1 — التحقق المقيّد بالمالك
+  @@index([createdAt])
+}
+
+// تدفق OAuth قيد التقدم — state هو المفتاح؛ code_verifier + nonce
+// يُحفظان خادمياً ولا يلمسهما العميل إطلاقاً (PKCE S256)
+model OAuthFlow {
+  id           String   @id @default(cuid()) // قيمة state العشوائية
+  codeVerifier String
+  nonce        String
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// حدث إشرافي — تحذير أو تعليق أو حظر أو رفع، بقرار مُعلَّل وأثر مُدقَّق.
+// الحظر الدائم يقتضي دور admin ومراجعة بشرية (لا حظر آلي أبداً)
+model ModerationEvent {
+  id            String    @id @default(cuid())
+  targetUserId  String
+  target        User      @relation("modTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  actorId       String? // منفّذ الإجراء (admin/moderator) — null = نظام
+  actor         User?     @relation("modActor", fields: [actorId], references: [id], onDelete: SetNull)
+  action        String // warn | suspend | ban | unban | note
+  reason        String // مبرر صريح إلزامي — يُعرض على المستخدم في الإشعار والاعتذار
+  evidenceRef   String? // إشارة إلى الأدلة المراجعة (بلاغ/علم إساءة)
+  relatedReport String? // مرجع البلاغ المرتبط إن وُجد
+  expiresAt     DateTime? // نهاية التعليق المؤقت
+  createdAt     DateTime  @default(now())
+
+  @@index([targetUserId, createdAt])
+  @@index([createdAt])
+}
+
+// اعتذار/طلب إعادة نظر — متاح للمستخدم المعلّق بمسجله، وللمحظور عبر
+// مسار علني محدود المعدل (بلا دخول). القرار النهائي من الإدارة بمراجعة بشرية
+model Appeal {
+  id             String    @id @default(cuid())
+  userId         String? // المستخدم المعتذر إن كان مسجل الدخول
+  user           User?     @relation("appealOwner", fields: [userId], references: [id], onDelete: SetNull)
+  username       String? // معرف الاعتذار للحالة غير المسجلة (بعد الحظر)
+  contact        String? // وسيلة تواصل اختيارية للرد في الحالة غير المسجلة
+  message        String
+  status         String    @default("open") // open | approved | rejected
+  decidedById    String?
+  decider        User?     @relation("appealDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decisionReason String?
+  decidedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId])
+}
+
+// علم إساءة مُولّد من إشارات متزامنة (أنماط تقديم متكررة) — استرشادي فقط:
+// لا حظر ولا عقوبة آلية أبداً؛ كل قرار عبر مراجعة بشرية موثقة
+model AbuseFlag {
+  id             String    @id @default(cuid())
+  subjectUserId  String? // المستخدم المشتبه به إن كان مسجلاً
+  ipHash         String? // بصمة IP المشتركة للإشارة — بلا نص IP
+  kind           String    @default("fraud-pattern") // fraud-pattern | spam | other
+  signalsJson    String // الإشارات المتزامنة كاملة (JSON) لسياق المراجعة
+  status         String    @default("pending") // pending | reviewed | dismissed | actioned
+  reviewedById   String?
+  reviewedBy     User?     @relation("abuseFlagReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt     DateTime?
+  reviewNotes    String?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([ipHash])
+}
+
+// سجل تدقيق كلي — كل إجراء إشرافي وكشف IP موثق بفاعله وسياقه.
+// IP يُخزَّن مشفراً AES-256-GCM ولا يُكشف إلا عبر مسار كشف مُدقَّق
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String? // فاعل الإجراء إن كان مستخدماً
+  actorRole  String? // دوره وقت الإجراء
+  action     String // ip-reveal | user-action | appeal-decide | flag-decide | auth-event | retention-sweep
+  targetType String? // user | report | flag | appeal | session
+  targetId   String?
+  metaJson   String   @default("{}") // تفاصيل الحدث (JSON) — IP مقنّع افتراضياً
+  ipHash     String?
+  ipEnc      String?
+  createdAt  DateTime @default(now())
+
+  @@index([action, createdAt])
+  @@index([createdAt])
+}
+
+// محاولة مصادقة — أساس تحديد المعدل والتحقيق في إساءة الاستخدام.
+// المعرف يُخزَّن ببصمة HMAC فقط، وIP مشفر + بصمة — بلا نص صريح
+model LoginAttempt {
+  id             String   @id @default(cuid())
+  kind           String // login | register | reset | phone-verify | google
+  identifierHash String // HMAC للمعرف (username/هاتف/بريد) — لا معرف نصاً
+  // v3.4.4 — ربط مباشر بالمستخدم لأحداث جديدة (ترحيل إضافي آمن): الأحداث القديمة
+  // تبقى null وتُعرض بوسم «ربط قديم غير مؤكد» — لا ادعاء يقين بربط التاريخ.
+  userId         String?
+  ipMask         String? // قناع العرض (مثل 41.23.•.•) محفوظ لحظة الحدث — عرض آمن بلا كشف
+  success        Boolean
+  failReason     String?
+  ipHash         String?
+  ipEnc          String?
+  createdAt      DateTime @default(now())
+
+  @@index([identifierHash, createdAt])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+// حظر عنوان IP — قرار إشرافي بشري حصراً (لا حظر آلي أبداً من إشارات الإساءة).
+// الخصوصية: العنوان لا يُخزَّن نصاً إطلاقاً — بصمة HMAC للفرض المفهرس + نسخة
+// مشفرة AES-256-GCM للتحقيق الموثق + قناع عرض للقوائم. مرآة MongoDB اختيارية
+// عبر نموذج BannedIP (src/lib/mongo/banned-ip.model.ts) عند ضبط MONGODB_URI.
+model BannedIP {
+  id         String    @id @default(cuid())
+  ipHash     String    @unique // HMAC-SHA256 للعنوان المطيَّر — أساس الفرض
+  ipEnc      String? // AES-256-GCM — للتحقيق الموثق فقط
+  ipMask     String? // قناع العرض (مثل 41.23.•.•) — للقوائم بلا نسخة خام
+  reason     String    @default("Admin Ban")
+  bannedAt   DateTime  @default(now())
+  expiresAt  DateTime? // اختياري للحظر المؤقت — انقضى = غير محظور
+  bannedById String? // المدير صاحب القرار (مرجع فضفاض كنمط AuditLog)
+  createdAt  DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
+// ═══ v3.3.9 — بوابة المالك: رئيس مستقل بلا صف User ═══
+// حساب واحد (المالك) بكلمة مرور argon2id بنفس معاملات كلمات المستخدمين،
+// وجلسات خادمية قابلة للإبطال بكوكي HttpOnly منفصل عن جلسات المستخدمين.
+// لا كلمة مرور خام ولا تلميح صلاحيات في العميل — الإيماءة الخفية ليست حدوداً
+// أمنية: الإذن يتحقق خادمياً في كل مسار إشرافي عبر supervisorOrOwner.
+// الإسناد لمرة واحدة عبر CLI خاص (scripts/owner-setup.sh) — بعده الإعداد
+// معطل نهائياً حتى إجراء استعادة خادمي متعمد وموثق (scripts/owner-recovery.sh).
+model OwnerAccount {
+  id           String         @id @default(cuid())
+  label        String         @default("المالك") // وصف للعرض داخل لوحة المالك فقط
+  passwordHash String // argon2id — لا قيمة خام لهذا الحقل تُقرأ في أي مسار
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  sessions     OwnerSession[]
+
+  @@index([createdAt])
+}
+
+model OwnerSession {
+  id         String       @id @default(cuid())
+  tokenHash  String       @unique // sha256 للرمز — الرمز الخام يعيش في الكوكي حصراً
+  ownerId    String
+  owner      OwnerAccount @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime     @default(now())
+  lastSeenAt DateTime     @default(now())
+  expiresAt  DateTime // صلاحية مطلقة قصيرة (12 ساعة افتراضياً) — لا جلسات أبية
+  revokedAt  DateTime? // إبطال صريح: خروج أو تغيير كلمة مرور أو استعادة
+  ipHash     String? // بصمة HMAC لعنوان إنشاء الجلسة — للتحقيق الأمني فقط
+  userAgent  String? // وصف المتصفح المختصر
+
+  @@index([ownerId])
+}
+
+model OwnerAuditLog {
+  id        String   @id @default(cuid())
+  action    String // owner-setup | owner-login | owner-login-fail | owner-logout | owner-password-change | owner-recovery
+  ok        Boolean  @default(true)
+  metaJson  String   @default("{}") // لا أسرار هنا حصراً — لا كلمات ولا رموز جلسات
+  ipHash    String?
+  ipEnc     String?
+  createdAt DateTime @default(now())
+
+  @@index([action, createdAt])
+  @@index([createdAt])
+}
+
+// ═══ v3.4.1 — إدارة الفريق والصلاحيات ═══
+// دعوة إشرافية وحيدة الاستخدام يصدرها المالك حصراً من لوحته — مقيّدة بالدور
+// وحساب مستهدف موجود (v3.4.5: targetUserId هو إثبات الهوية حصراً — اسم مستخدم
+// وحده ليس إثباتاً). الرمز الخام يُعرض للمالك مرة واحدة ولا يُخزَّن نصاً إطلاقاً:
+// sha256 حصراً. القبول يتطلب جلسة المستخدم المطابق للمعرف الداخلي المستهدف —
+// فلا يمكن لأي طرف آخر استهلاكها. الصلاحية تُمنح في معاملة ذرية واحدة (فحص
+// حالة الحساب + تحديث الدعوة + الدور) — التسابق يُحسم بتحديث مشروط على
+// status=pending حصراً.
+model TeamInvite {
+  id                String    @id @default(cuid())
+  tokenHash         String    @unique // sha256 للرمز الخام — لا قيمة خام في القاعدة أبداً
+  role              String // admin | moderator — الدور الوحيد الممنوح عند القبول
+  targetUsername    String // المعرف المستهدف (عرض ومطابقة إضافية غير حساسة لحالة الأحرف)
+  // v3.4.5 — الهوية المثبتة: معرف الحساب الداخلي المستهدف. null فقط لدعوات
+  // العهد القديم (أُلغيت كلها في الترحيل) — الدعوة بلا ربط لا تُقبل أبداً.
+  targetUserId      String?
+  status            String    @default("pending") // pending | accepted | cancelled | expired
+  note              String? // ملاحظة المالك الاختيارية (وصف العضو المخطط) — بلا أسرار
+  createdAt         DateTime  @default(now())
+  expiresAt         DateTime // صلاحية الدعوة — انقضت تُعلَّم expired تلقائياً عند أول لمسة
+  resolvedAt        DateTime? // وقت القبول/الإلغاء الفعلي (الانتهاء بالخمول يُعلَّم لاحقاً)
+  acceptedByUserId  String? // المستخدم المطابق للهوية الذي قَبِل فعلاً
+
+  @@index([status, createdAt])
+  @@index([targetUsername])
+  @@index([targetUserId])
+}
