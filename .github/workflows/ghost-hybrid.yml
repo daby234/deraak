@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - ghost-hybrid-lab-v1
+      - ghost-conversation-fix
       - main
   pull_request:
     branches:
