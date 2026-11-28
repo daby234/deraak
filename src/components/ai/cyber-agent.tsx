@@ -33,7 +33,7 @@ interface AgentOutcome {
 const URGENCY: Record<AgentOutcome["urgency"], { label: string; cls: string }> = {
   routine: { label: "روتيني — لا خطر مباشر ظاهر", cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" },
   elevated: { label: "مرتفع — تصرّف اليوم", cls: "border-amber-500/40 bg-amber-500/10 text-amber-300" },
-  urgent: { label: "عاجل — كن بيتك قبل كل شيء", cls: "border-red-500/40 bg-red-500/10 text-red-300" },
+  urgent: { label: "عاجل — أمّن حسابك وسلامتك الآن", cls: "border-red-500/40 bg-red-500/10 text-red-300" },
 };
 
 const CONF_LABEL: Record<AgentOutcome["confidenceLevel"], string> = {
@@ -56,6 +56,10 @@ export function CyberAiAgent() {
   async function send() {
     const c = input.trim();
     if (!c || loading) return;
+    if (messages.length >= 20) {
+      setError("وصل الحوار إلى الحد المسموح — ابدأ حواراً جديداً.");
+      return;
+    }
     setInput("");
     setError(null);
     const next = [...messages, { role: "user" as const, content: c }];
@@ -73,7 +77,13 @@ export function CyberAiAgent() {
         return;
       }
       setResult(data);
-      if (data.nextQuestion) setMessages([...next, { role: "agent", content: data.nextQuestion }]);
+      // لا تُخفِ التصنيف والنصيحة في لوحة التفاصيل: اعرض ملخصهما في الحوار نفسه.
+      const reply = [
+        `التصنيف المبدئي: ${data.typeLabel} — ${URGENCY[data.urgency].label}.`,
+        ...data.recommendedActions.slice(0, 2),
+        ...(data.nextQuestion ? [data.nextQuestion] : []),
+      ].join("\n");
+      setMessages([...next, { role: "agent", content: reply.slice(0, 2000) }]);
     } catch {
       setError("انقطع الاتصال — أعد المحاولة");
     } finally {
@@ -104,7 +114,7 @@ export function CyberAiAgent() {
         )}
         {messages.map((m, i) => (
           <div key={i} className={`flex ${m.role === "user" ? "justify-start" : "justify-end"}`}>
-            <div className={`max-w-[85%] rounded-xl px-3 py-2 text-xs leading-relaxed ${m.role === "user" ? "bg-primary/15 text-foreground" : "border border-primary/25 bg-primary/5 text-muted-foreground"}`}>
+            <div className={`max-w-[85%] rounded-xl px-3 py-2 text-xs leading-relaxed ${m.role === "user" ? "bg-primary/15 text-foreground" : "whitespace-pre-line border border-primary/25 bg-primary/5 text-muted-foreground"}`}>
               {m.role === "agent" && <Bot className="ml-1 inline size-3.5 text-primary" aria-hidden />}
               {m.content}
             </div>
@@ -140,7 +150,7 @@ export function CyberAiAgent() {
           <Send className="size-4" aria-hidden />
         </button>
         {messages.length > 0 && (
-          <button type="button" onClick={reset} className="shrink-0 rounded-xl border border-border px-3 text-xs font-bold text-muted-foreground hover:text-foreground">
+          <button type="button" onClick={reset} disabled={loading} className="shrink-0 rounded-xl border border-border px-3 text-xs font-bold text-muted-foreground hover:text-foreground">
             حوار جديد
           </button>
         )}

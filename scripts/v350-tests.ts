@@ -47,6 +47,116 @@ console.log("\n— وحدية: الوكيل السيبراني — تصنيف و
     check(`S${i + 1} لا وسم إثبات: الاستنتاجات موسومة مبدئية أو بلا استنتاج`, out.inferences.every((x) => x.includes("مبدئي") || x.includes("غير محسومة") || x.includes("مؤشرات لغوية")) || out.type === "unknown");
   }
 
+
+  // Regression: credential solicitation in natural Arabic, escalation and benign controls.
+  const credentialCases = [
+  [
+    "exact screenshot",
+    "وصلتني رسالة تطلب رمز التحقق وتهدد بإغلاق حسابي. حلل التهديد وحدد درجة خطورته واشرح لي كيف أحمي حسابي.",
+    "phishing",
+    "elevated"
+  ],
+  [
+    "Arabic diacritics",
+    "وصلتني رسالة تطلب رَمْز التَّحَقُّق وتهدّد بإغلاق حسابي",
+    "phishing",
+    "elevated"
+  ],
+  [
+    "Gulf dialect",
+    "واحد طلب مني كود الواتساب وقال حسابي بينقفل",
+    "phishing",
+    "elevated"
+  ],
+  [
+    "Yemeni dialect",
+    "واحد يشتي مني كود الواتس ويقول حسابي بيتقفل",
+    "phishing",
+    "elevated"
+  ],
+  [
+    "Egyptian dialect",
+    "واحد عايز مني كود التحقق عشان حسابي",
+    "phishing",
+    "elevated"
+  ],
+  [
+    "English",
+    "A text asked me to send my OTP or my account would be closed.",
+    "phishing",
+    "elevated"
+  ],
+  [
+    "disclosed",
+    "رسالة تطلب رمز التحقق وتهدد بإغلاق حسابي. أعطيته رمز التحقق",
+    "phishing",
+    "urgent"
+  ],
+  [
+    "negated disclosure",
+    "رسالة تطلب رمز التحقق وتهدد بإغلاق حسابي. لم أرسل رمز التحقق",
+    "phishing",
+    "elevated"
+  ],
+  [
+    "negated disclosure dialect",
+    "رسالة تطلب رمز التحقق. ما اعطيته رمز التحقق",
+    "phishing",
+    "elevated"
+  ],
+  [
+    "ordinary login",
+    "وصلني رمز التحقق لتسجيل دخولي الذي طلبته بنفسي",
+    "unknown",
+    "routine"
+  ],
+  [
+    "negated request",
+    "لم يطلب مني أحد رمز التحقق",
+    "unknown",
+    "routine"
+  ],
+  [
+    "protective notice",
+    "رسالة تطلب مني عدم مشاركة رمز التحقق",
+    "unknown",
+    "routine"
+  ],
+  [
+    "general question",
+    "كيف أحمي رمز التحقق الخاص بي؟",
+    "unknown",
+    "routine"
+  ],
+  [
+    "old blackmail",
+    "يبتزني ويهدد بنشر صوري ويطلب فدية ويقول سأرسل لعائلتك إذا لم أدفع",
+    "blackmail",
+    "urgent"
+  ],
+  [
+    "old malware",
+    "حمّلت ملف apk من رسالة وبعدها الجهاز بطيء والكاميرا تعمل وحدها",
+    "malware",
+    "urgent"
+  ],
+  [
+    "old compromise",
+    "دخلوا حسابي وغيروا البريد وترى جلسات غريبة ورموز تحقق تصل بلا طلب مني",
+    "account-compromise",
+    "urgent"
+  ]
+] as const;
+  for (const [name, input, expectedType, expectedUrgency] of credentialCases) {
+    const result = await analyzeCyberCase([{ role: "user", content: input }], { consent: false });
+    check(`credential regression ${name}: exact type`, result.type === expectedType, result.type);
+    check(`credential regression ${name}: urgency`, result.urgency === expectedUrgency, result.urgency);
+    check(`credential regression ${name}: local privacy`, result.mode === "local" && result.privacyLocal === true);
+  }
+  const phishing = await analyzeCyberCase([{ role: "user", content: credentialCases[0][1] }]);
+  check("phishing first response gives immediate safety advice", phishing.recommendedActions[0]?.includes("لا تشارك رمز التحقق") === true);
+  check("phishing first follow-up asks about disclosure without requesting secrets", phishing.nextQuestion?.includes("لا تكتب الرمز") === true);
+
   // (15) الثقة النوعية: سيناريو متعدد المؤشرات vs غامض
   const hi = await analyzeCyberCase([{ role: "user", content: "يبتزني ويهدد بنشر صوري ويطلب فدية ويقول سأرسل لعائلتك إذا لم أدفع" }]);
   check("S15 ثقة مرتفعة عند توافق مؤشرات متعددة", hi.confidenceLevel === "high", `حصل ${hi.confidenceLevel}`);

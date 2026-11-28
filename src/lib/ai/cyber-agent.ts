@@ -87,9 +87,10 @@ const RECOMMENDED: Record<AgentCaseType, string[]> = {
     "أخبر شخصاً تثق به — العزلة تزيد الضغط ولا تحميك",
   ],
   phishing: [
-    "لا تفتح الرابط ولا تدخل بياناتك فيه — افحصه هنا أولاً",
-    "إن أدخلت بياناتك في الموقع: غيّر كلمة المرور فوراً وفعّل التحقق بخطوتين",
-    "أبلغ الجهة الرسمية المنتحَلة (البنك/المنصة) عبر قنواتها المعروفة",
+    "لا تشارك رمز التحقق أو كلمة المرور مع المرسل، ولا تفتح رابط الرسالة",
+    "افتح التطبيق أو الموقع الرسمي بنفسك للتحقق من حالة حسابك دون استخدام رابط الرسالة",
+    "إن شاركت الرمز أو كلمة المرور: غيّر كلمة المرور من جهاز موثوق، وأنهِ الجلسات الغريبة وراجع وسائل الاسترداد فوراً",
+    "أبلغ الجهة الرسمية المنتحَلة (البنك/المنصة) عبر قنواتها المعروفة، واتصل بالبنك فوراً إذا كانت البيانات مالية",
     "احفظ لقطة شاشة للرسالة قبل الحذف — ستحتاجها للإبلاغ",
   ],
   impersonation: [
@@ -126,7 +127,8 @@ const RECOMMENDED: Record<AgentCaseType, string[]> = {
 
 const FOLLOW_UPS: Array<{ type: AgentCaseType | "any"; q: string }> = [
   { type: "blackmail", q: "هل طلب منك مالاً أو فعل معيناً تحت التهديد؟ ومنذ متى بدأت الرسائل؟" },
-  { type: "any", q: "هل يوجد رابط أو رقم أو اسم حساب في الرسالة؟ الصقه هنا لفحصه واستخراج المؤشرات." },
+  { type: "phishing", q: "هل شاركت رمز التحقق أو كلمة المرور مع المرسل أو أدخلتهما في موقع؟ لا تكتب الرمز أو كلمة المرور هنا." },
+  { type: "any", q: "هل يوجد رابط أو رقم أو اسم حساب في الرسالة؟ صفه دون إرسال رموز تحقق أو بيانات خاصة." },
   { type: "any", q: "هل دخلت بياناتك (كلمة مرور أو رمز تحقق) في أي رابط أو موقع ورد في الرسالة؟" },
   { type: "account-compromise", q: "هل ظهرت جلسات أو أجهزة دخول لا تعرفها في إعدادات الحساب؟" },
   { type: "financial-fraud", q: "هل تم أي تحويل مالي فعلاً أم الطلب لم يكتمل بعد؟" },
@@ -200,7 +202,36 @@ export function extractIocs(text: string): AgentIoc[] {
 
 // ═══ التصنيف المحلي ═══
 
-function classifyLocal(text: string): { type: AgentCaseType; confidence: ConfidenceLevel; hits: string[] } {
+/** مؤشرات طلب بيانات الدخول: تطبيع عربي + سياق الطلب، لا مجرد ذكر الرمز.
+ * لا تعني المؤشرات وقوع اختراق؛ تجنّب النفي الشائع والتنبيهات العادية قدر الإمكان.
+ */
+function credentialSignals(text: string) {
+  const normalized = text.normalize("NFKC").toLowerCase()
+    .replace(/[\u0640\u064b-\u065f\u0670]/g, "")
+    .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/[ \t]+/g, " ");
+  const credential = String.raw`(?:رمز\s+(?:ال)?(?:تحقق|تاكيد|تفعيل|دخول)|(?:كود|رمز)\s+(?:ال)?(?:واتساب|واتس|تحقق|تفعيل|دخول|تاكيد)|كلم[ةه]\s+(?:ال)?مرور|otp|verification\s+code|password|one.time\s+code)`;
+  const request = String.raw`(?:تطلب|يطلب(?:ون|وا)?|طلب(?:ت|وا)?|طالب(?:ني|وني)?|يطالب(?:ني|وني)?|يبي|يبغي|يشتي|تشت[يي]|يريد|عايز|عاوز|بغا|بغيت|asked(?:\s+me)?(?:\s+to)?|requests?|demands?)`;
+  const speaker = String.raw`(?:قال(?:ت|وا)?|يقول(?:ون)?|يقولي|قالي|رسالة|رساله|مسج|message|text)`;
+  const action = String.raw`(?:ارسل|ابعث|اعطي|اعط|عطي|هات|ادخل|شارك|send|share|provide|enter)`;
+  const disclosure = String.raw`(?:ارسلت(?:ه|ها|هم)?|اعطيت(?:ه|ها|هم)?|عطيت(?:ه|ها|هم)?|بعثت(?:ه|ها|هم)?|شاركت|ادخلت|كتبت|سلمت|i\s+(?:sent|shared|gave|entered))`;
+  const gap = String.raw`[^.!؟?؛،\n]{0,55}?`;
+  const makePattern = (verb: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])[وف]?(?:${verb})${gap}${credential}(?![\p{L}\p{N}])`, "giu");
+  const positive = (pattern: RegExp) => {
+    for (const match of normalized.matchAll(pattern)) {
+      const prefix = normalized.slice(Math.max(0, (match.index ?? 0) - 24), match.index ?? 0);
+      if (/(?:^|[\s،؛.!؟])(?:لا|لم|لن|ما|مو|مش|never|not|no one)(?:\s+(?:حد|احد))?\s*$/iu.test(prefix)) continue;
+      if (/(?:^|\s)(?:عدم|لا|لم|لن|never|not)\s+/iu.test(match[0])) continue;
+      return true;
+    }
+    return false;
+  };
+  const requested = positive(makePattern(String.raw`${request}|${speaker}${gap}${action}`));
+  const disclosed = positive(makePattern(disclosure));
+  const pressure = /(?:ب?(?:اغلاق|ايقاف|تعليق|قفل|حظر)\s+(?:ال)?حساب(?:ي|ك|كم)?|حساب(?:ي|ك|كم)?\s+(?:سيغلق|سيتم اغلاقه|بينقفل|بيتقفل|بيغلق|بيوقف|سيتوقف)|(?:سيغلق|سيتم اغلاق|سيوقف)\s+(?:ال)?حساب(?:ي|ك|كم)?|account\s+(?:will|would)\s+be\s+(?:closed|suspended|locked))/iu.test(normalized);
+  return { requested, disclosed, pressure };
+}
+
+function classifyLocal(text: string, credentials = credentialSignals(text)): { type: AgentCaseType; confidence: ConfidenceLevel; hits: string[] } {
   const t = text.toLowerCase();
   const scores = new Map<AgentCaseType, { n: number; hits: string[] }>();
   for (const c of CLASS_TERMS) {
@@ -212,6 +243,14 @@ function classifyLocal(text: string): { type: AgentCaseType; confidence: Confide
         scores.set(c.type, cur);
       }
     }
+  }
+  // طلب الرمز أو كلمة المرور قرينة تصيّد، والتهديد بإغلاق الحساب يقوّيها.
+  if (credentials.requested) {
+    const current = scores.get("phishing") ?? { n: 0, hits: [] };
+    current.n += 6 + (credentials.pressure ? 3 : 0);
+    current.hits.unshift("طلب بيانات الدخول أو رمز التحقق");
+    if (credentials.pressure) current.hits.push("ضغط بإغلاق أو تعليق الحساب");
+    scores.set("phishing", current);
   }
   const ranked = [...scores.entries()].sort((a, b) => b[1].n - a[1].n);
   if (ranked.length === 0) return { type: "unknown", confidence: "low", hits: [] };
@@ -236,9 +275,11 @@ const AGENT_SYSTEM = `أنت وكيل تحليل دفاعي لمنصة درعك 
 3) لا تدعو لأي فعل هجومي أو تواصل مع المُبتزّ أو دفع أي مبلغ.
 4) أعد JSON فقط بهذا الشكل بلا أي كلام حوله:
 {"type":"blackmail|phishing|impersonation|financial-fraud|account-compromise|malware|unknown","confidence":"low|medium|high","observedFacts":["..."],"inferences":["..."],"recommendedActions":["..."],"urgency":"routine|elevated|urgent","nextQuestion":"سؤال عربي واحد قصير أو فارغ","limitations":["..."]}
-5) الحقول بالعربية. لا تختلق مؤشرات لم ترد في النص.`;
+5) الحقول بالعربية. لا تختلق مؤشرات لم ترد في النص.
+6) إذا طلبت رسالة رمز التحقق أو كلمة المرور مع تهديد بإغلاق الحساب، فهذه قرائن تصيّد تستدعي احتياطات اليوم، لا إثبات اختراق. قدّم إجراءات حماية فورية قبل سؤال متابعة واحد، ولا تطلب أبداً كتابة كلمة المرور أو رمز التحقق.`;
 
-function urgencyOf(type: AgentCaseType, confidence: ConfidenceLevel): AgentOutcome["urgency"] {
+function urgencyOf(type: AgentCaseType, confidence: ConfidenceLevel, disclosed = false): AgentOutcome["urgency"] {
+  if (type === "phishing") return disclosed ? "urgent" : "elevated";
   if (type === "blackmail" && confidence !== "low") return "urgent";
   if (type === "malware" || type === "account-compromise") return confidence === "low" ? "elevated" : "urgent";
   if (type === "financial-fraud") return "elevated";
@@ -253,7 +294,8 @@ export async function analyzeCyberCase(
   const consent = opts?.consent === true;
   const userText = conversation.filter((m) => m.role === "user").map((m) => m.content).join("\n\n");
   const userTurns = conversation.filter((m) => m.role === "user").length;
-  const local = classifyLocal(userText);
+  const credentials = credentialSignals(userText);
+  const local = classifyLocal(userText, credentials);
   const iocs = extractIocs(userText);
 
   const observed = iocs.map((i) => `ورد في نصك ${i.kind === "phone" ? "رقم مقنّع" : i.kind === "url" ? "رابط" : i.kind}: ${i.display} (${i.ref})`);
@@ -278,8 +320,8 @@ export async function analyzeCyberCase(
     evidenceRefs: iocs.map((i) => i.ref),
     iocs,
     recommendedActions: RECOMMENDED[local.type],
-    urgency: urgencyOf(local.type, local.confidence),
-    nextQuestion: nextQuestion(local.type, userTurns),
+    urgency: urgencyOf(local.type, local.confidence, credentials.disclosed),
+    nextQuestion: userTurns >= 6 ? null : nextQuestion(local.type, Math.max(0, userTurns - 1)),
     dataSources: ["قواعد درعك المحلية (معجم تهديدات عربي/إنجليزي)"],
     asOf: new Date().toISOString(),
     limitations: [...BASE_LIMITATIONS],
@@ -331,8 +373,12 @@ export async function analyzeCyberCase(
     confidenceLevel: aiConf ?? outcome.confidenceLevel,
     observedFacts: [...outcome.observedFacts, ...(facts ?? [])],
     inferences: [...infs ?? []].map((x) => `${x} (مبدئي من النموذج — ليس إثباتاً)`),
-    recommendedActions: acts ?? outcome.recommendedActions,
-    urgency: aiUrg ?? outcome.urgency,
+    recommendedActions: credentials.requested && local.type === "phishing"
+      ? [...new Set([...outcome.recommendedActions, ...(acts ?? [])])].slice(0, 8)
+      : acts?.length ? acts : outcome.recommendedActions,
+    // الإثراء لا يخفض أولوية السلامة المحلية، خصوصاً عند مشاركة بيانات الدخول.
+    urgency: outcome.urgency === "urgent" || aiUrg === "urgent" ? "urgent"
+      : outcome.urgency === "elevated" || aiUrg === "elevated" ? "elevated" : "routine",
     nextQuestion: q,
     dataSources: [...outcome.dataSources, `نموذج خارجي (${res.engine}) — إثراء بموافقة صريحة`],
     limitations: [...(lims ?? []), ...outcome.limitations],
