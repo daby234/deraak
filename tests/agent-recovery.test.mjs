@@ -120,3 +120,145 @@ test("external response cannot demote urgency, reorder recovery, or override rec
     assert.equal(providerCalls, 1);
   } finally { providerReply = null; }
 });
+
+// Broad threat triage: report, target clarification, dialects and negative controls.
+const triageCases = [
+  [
+    "exact vague screenshot",
+    "تم اختراقي ماذا اعمل",
+    "unknown",
+    "elevated"
+  ],
+  [
+    "vague dialect",
+    "هكروني ايش اسوي",
+    "unknown",
+    "elevated"
+  ],
+  [
+    "vague English",
+    "I got hacked, what should I do?",
+    "unknown",
+    "elevated"
+  ],
+  [
+    "account dialect",
+    "حسابي انسرق ايش اعمل",
+    "account-compromise",
+    "urgent"
+  ],
+  [
+    "account Arabic",
+    "تم اختراق حسابي",
+    "account-compromise",
+    "urgent"
+  ],
+  [
+    "phone dialect",
+    "جوالي تهكر",
+    "malware",
+    "urgent"
+  ],
+  [
+    "device Arabic",
+    "تم اختراق هاتفي",
+    "malware",
+    "urgent"
+  ],
+  [
+    "device English",
+    "My phone was hacked",
+    "malware",
+    "urgent"
+  ],
+  [
+    "blackmail dialect",
+    "واحد يهددني بنشر صوري",
+    "blackmail",
+    "urgent"
+  ],
+  [
+    "fraud dialect",
+    "نصبوا علي وسرقوا فلوسي",
+    "financial-fraud",
+    "elevated"
+  ],
+  [
+    "impersonation",
+    "واحد فتح حساب باسمي",
+    "impersonation",
+    "routine"
+  ],
+  [
+    "negative account",
+    "لم يتم اختراق حسابي",
+    "unknown",
+    "routine"
+  ],
+  [
+    "negative device",
+    "جهازي مش مخترق",
+    "unknown",
+    "routine"
+  ],
+  [
+    "educational",
+    "كيف أحمي حسابي من الاختراق؟",
+    "unknown",
+    "routine"
+  ],
+  [
+    "educational definition",
+    "ما هو الاختراق؟",
+    "unknown",
+    "routine"
+  ],
+  [
+    "ordinary photo",
+    "أريد حفظ صور السفر",
+    "unknown",
+    "routine"
+  ],
+  [
+    "previous phishing",
+    "وصلتني رسالة تطلب رمز التحقق وتهدد بإغلاق حسابي",
+    "phishing",
+    "elevated"
+  ],
+  [
+    "normal login",
+    "وصلني رمز التحقق لتسجيل دخولي الذي طلبته بنفسي",
+    "unknown",
+    "routine"
+  ]
+];
+for (const [name, input, type, urgency] of triageCases) {
+  test("triage: " + name, async () => {
+    const out = await analyzeCyberCase([user(input)]);
+    assert.equal(out.type, type);
+    assert.equal(out.urgency, urgency);
+    assert.equal(out.mode, "local");
+    assert.equal(out.privacyLocal, true);
+  });
+}
+test("vague hacking report uses honest label, immediate advice and target clarification", async () => {
+  const out = await analyzeCyberCase([user("تم اختراقي ماذا اعمل")]);
+  assert.match(out.typeLabel, /اشتباه اختراق/);
+  assert.match(out.recommendedActions[0], /جهازاً موثوقاً/);
+  assert.match(out.recommendedActions[1], /افصله عن الإنترنت/);
+  assert.match(out.nextQuestion, /حسابك أم جهازك/);
+});
+test("target clarification preserves the user's report and picks account recovery", async () => {
+  const first = user("تم اختراقي ماذا اعمل");
+  const initial = await analyzeCyberCase([first]);
+  const out = await analyzeCyberCase([first, agent(initial.nextQuestion), user("حسابي")]);
+  assert.equal(out.type, "account-compromise");
+  assert.match(out.recommendedActions[0], /غيّر كلمة مرور/);
+});
+test("target clarification picks device-specific guidance", async () => {
+  const first = user("تم اختراقي ماذا اعمل");
+  const initial = await analyzeCyberCase([first]);
+  const out = await analyzeCyberCase([first, agent(initial.nextQuestion), user("جهازي")]);
+  assert.equal(out.type, "malware");
+  assert.match(out.recommendedActions[0], /افصل الجهاز/);
+});
