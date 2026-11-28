@@ -33,7 +33,7 @@ const SUGGESTIONS = [
 
 const WELCOME: ChatMessage = {
   role: "assistant",
-  mode: "ai",
+  mode: "local",
   content:
     "أهلاً بك في مساعد درعك الذكي — أنا هنا لأرشدك في أي حالة أمن رقمي: ابتزاز، نصب، اختراق حسابات، تهديدات.\n" +
     "احكِ لي ما واجهك بلغة عادية عادية — بلا مصطلحات، وبلا تفاصيل حساسة لا تحتاجها (لا ترسل صورك الخاصة هنا).\n" +
@@ -81,6 +81,12 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
     setMessages(next);
     setLoading(true);
     lastLength.current = next.length;
+    const dialogue = next.filter(m => m !== WELCOME);
+    const bounded = dialogue.length > 14 ? [dialogue[0], ...dialogue.slice(-13)] : dialogue;
+    const restoreFailedTurn = () => {
+      setMessages(messages);
+      setInput(current => current || content);
+    };
     try {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
@@ -88,19 +94,19 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
         body: JSON.stringify({
           engine,
           consent: consent === true,
-          messages: next
-            .filter((m) => m !== WELCOME || next.length === 1)
-            .map((m) => ({ role: m.role, content: m.content })),
+          messages: bounded.map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "تعذر الحصول على رد — أعد المحاولة");
+        restoreFailedTurn();
         return;
       }
       setMessages((prev) => [...prev, { role: "assistant", content: data.reply as string, mode: data.mode as AiMode, engine: data.engine as EngineUsedUI, note: typeof data.note === "string" ? data.note : undefined }]);
     } catch {
       setError("انقطع الاتصال — أعد المحاولة");
+      restoreFailedTurn();
     } finally {
       setLoading(false);
     }
@@ -127,14 +133,14 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
             <Bot className="size-4 text-cyan-300" aria-hidden />
             المساعد الذكي — إرشاد فوري بالعربية
           </p>
-          <Button type="button" size="sm" variant="outline" onClick={reset} className="gap-1.5 text-xs font-bold">
+          <Button type="button" size="sm" variant="outline" onClick={reset} disabled={loading} className="gap-1.5 text-xs font-bold">
             <RotateCcw className="size-3.5" aria-hidden />
             محادثة جديدة
           </Button>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           المحادثة تُعالج لحظياً ولا تُخزَّن على الخادم — ولا تُطلب منك أي بيانات تعريفية. المساعد للإرشاد العام:
-          لا ترسل صوراً حساسة أو رموز تحقق في المحادثة مهما كان السبب.
+          لا ترسل صوراً حساسة أو رموز تحقق في المحادثة مهما كان السبب. يتذكر المساعد بداية الحوار والرسائل الأخيرة فقط؛ ابدأ محادثة جديدة عند تغير الحالة.
         </p>
       </div>
 
@@ -213,18 +219,18 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
       {consent === false && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/5 px-3.5 py-3">
           <p className="text-[11px] font-bold leading-relaxed text-amber-200">
-            وضع الخصوصية المحلي مفعّل — محادثتك لا تُرسل لأي خدمة خارجية، والإجابات من محرك القواعد المحلي (إجابات جاهزة للحالات الشائعة).
+            وضع الخصوصية المحلي مفعّل — محادثتك لا تُرسل لأي خدمة خارجية، والتحليل السياقي من قواعد درعك المحلية.
           </p>
           <Button type="button" size="sm" variant="outline" onClick={() => toggleConsent(true)} className="shrink-0 gap-1.5 text-xs font-extrabold">
             <ShieldCheck className="size-3.5" aria-hidden />
-            أوافق على المعالجة الذكية الخارجية
+            أوافق على إثراء الأسئلة التعليمية العامة
           </Button>
         </div>
       )}
       {consent === true && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-2.5">
           <p className="text-[11px] font-bold leading-relaxed text-emerald-200/90">
-            المعالجة الخارجية مفعّلة بموافقتك — تُرسل رسائل المحادثة لخدمة النموذج اللغوي للإجابة الذكية، ولا يُخزَّن أي شيء على الخادم.
+            موافقتك تسمح بإرسال سؤال تعليمي عام ثابت فقط إلى النموذج الخارجي إن كان متاحاً. لا تُرسل نصوص محادثتك أو بلاغاتك عبر هذا المساعد؛ الحالات الشخصية محلية.
           </p>
           <Button type="button" size="sm" variant="outline" onClick={() => toggleConsent(false)} className="shrink-0 text-xs font-extrabold">
             رجوع للوضع المحلي
