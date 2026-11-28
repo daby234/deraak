@@ -7,7 +7,7 @@
 import { analyzeCyberCase } from "@/lib/ai/cyber-agent";
 
 export type PublicMessage = { role: "user" | "assistant"; content: string };
-export type PublicDialogue = { reply: string; educationalPrompt?: string };
+export type PublicDialogue = { reply: string; educationalPrompt?: string; browserPrompt?: string };
 
 function normalize(value: string) {
   return value.normalize("NFKC").toLowerCase().replace(/[\u0640\u064b-\u065f\u0670]/g, "")
@@ -42,6 +42,7 @@ const education = [
 ] as const;
 
 const EDUCATIONAL = /^(?:(?:ما|ايش|وش)\s+(?:هو|هي|معني|يعني)|ماذا يعني|ما المقصود|اشرح|عرفني|كيف\s+(?:احمي|اتجنب|احافظ|امنع|افعل|اسوي|انشئ|اختار|اعمل نسخ)|what is|how (?:can|do) i (?:protect|prevent|enable|avoid))/iu;
+const EDUCATIONAL_FOLLOWUP = /^(?:اشرح اكثر|وضح اكثر|وضح لي اكثر|هات مثال|اعطني مثال|مثال|كيف اطبق ذلك|كيف اطبقها|كيف اطبقه|اختصر|اختصر لي|كيف يعني|زدني|مزيد من التفاصيل)[.!؟?]*$/iu;
 const REPORT_HELP = /^(?:(?:كيف|وين|اين)\s+(?:ابلغ|اقدم\s+بلاغ|اعمل\s+بلاغ)|طريقة\s+(?:الابلاغ|تقديم بلاغ))/iu;
 const PHYSICAL = /(?:يهددني\s+(?:بالقتل|بالضرب|باذي|بايذاء)|هددني\s+(?:بالقتل|بالضرب)|يهدد\s+حياتي|سوف يقتلني|سيقتلني|سيضربني|يلاحقني\s+في الواقع|(?:threatened|threatening)\s+to\s+(?:kill|hurt)\s+me)/iu;
 const IDENTITY = /^(?:من انت|ايش انت|انت مين|ما اسمك|ايش اسمك|ماذا تستطيع|كيف تساعدني|ايش تقدر تسوي|who are you|what can you do)[.!؟?]*$/iu;
@@ -70,7 +71,24 @@ export async function publicDialogue(history: PublicMessage[]): Promise<PublicDi
   const hasCurrentIncident = current.type !== "unknown" || current.urgency !== "routine";
   if (educational && !hasCurrentIncident) {
     const entry = education.find(item => item.match.test(t));
-    if (entry) return { reply: entry.reply, ...(!active && userMessages.length === 1 ? { educationalPrompt: entry.prompt } : {}) };
+    if (entry) {
+      const safeEducationHistory = !active && userMessages.slice(0, -1).every(m => {
+        const p = normalize(m.content);
+        return !PHYSICAL.test(p) && !REPORT_HELP.test(p) && (EDUCATIONAL.test(p) || EDUCATIONAL_FOLLOWUP.test(p));
+      });
+      return { reply: entry.reply,
+        ...(!active && userMessages.length === 1 ? { educationalPrompt: entry.prompt } : {}),
+        ...(safeEducationHistory ? { browserPrompt: entry.prompt } : {}) };
+    }
+  }
+  // Only approved educational topics can continue into browser generation.
+  // Never send arbitrary conversation text or a user's credentials to the model.
+  if (!active && !hasCurrentIncident && EDUCATIONAL_FOLLOWUP.test(t)) {
+    const older = userMessages.slice(0, -1).map(m => normalize(m.content));
+    if (older.length && older.every(p => !PHYSICAL.test(p) && !REPORT_HELP.test(p) && (EDUCATIONAL.test(p) || EDUCATIONAL_FOLLOWUP.test(p)))) {
+      const topic = older.slice().reverse().map(p => EDUCATIONAL.test(p) ? education.find(e => e.match.test(p)) : undefined).find(Boolean);
+      if (topic) return { reply: topic.reply, browserPrompt: topic.prompt + " أضف مثالاً تعليمياً قصيراً أو شرحاً مبسطاً دون تكرار." };
+    }
   }
   const outcome = await analyzeCyberCase(history.map(m => ({ role: m.role === "assistant" ? "agent" : "user", content: m.content })), { consent: false, recordMetrics: false });
   if (outcome.dialogueReply) return { reply: outcome.dialogueReply };
