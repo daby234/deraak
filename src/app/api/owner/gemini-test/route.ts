@@ -3,12 +3,13 @@ import { z } from "zod";
 import { ownerFromRequest } from "@/lib/auth/owner-auth";
 import { noStore } from "@/lib/auth/admin-auth";
 import { limitKeyedSharedStrict } from "@/lib/auth/rate-limit";
-import { runGeminiPilot } from "@/lib/ai/gemini-pilot";
+import { GEMINI_PILOT_CASES } from "@/lib/ai/gemini-pilot";
+import { runGeminiHybrid } from "@/lib/ai/gemini-hybrid";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const schema = z.object({ scenario: z.enum(["phishing", "compromise", "blackmail"]) }).strict();
+const schema = z.object({ scenario: z.enum(GEMINI_PILOT_CASES) }).strict();
 function json(value: unknown, status = 200) {
   return noStore(NextResponse.json(value, { status }));
 }
@@ -22,6 +23,6 @@ export async function POST(req: NextRequest) {
     const limit = await limitKeyedSharedStrict("ai:gemini-pilot:" + suffix, max, windowMs);
     if (!limit.allowed) return json({ ok: false, reason: limit.unavailable ? "limiter-unavailable" : "rate-limit" }, limit.unavailable ? 503 : 429);
   }
-  const result = await runGeminiPilot(parsed.data.scenario);
-  return json(result, result.ok ? 200 : result.reason === "not-configured" ? 503 : 502);
+  const result = await runGeminiHybrid(parsed.data.scenario);
+  return json(result, "local" in result ? 200 : 400);
 }
