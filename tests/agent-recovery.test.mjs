@@ -262,3 +262,73 @@ test("target clarification picks device-specific guidance", async () => {
   assert.equal(out.type, "malware");
   assert.match(out.recommendedActions[0], /افصل الجهاز/);
 });
+
+test("screenshot regression: okay and fine are conversational acknowledgments, not a platform answer", async () => {
+  const history = [user("تم اختراق حسابي وفقدت الوصول الى حسابي")];
+  const lost = await analyzeCyberCase(history);
+  assert.match(lost.nextQuestion, /ما اسم المنصة/);
+  const second = [...history, agent(lost.nextQuestion), user("طيب")];
+  const a = await analyzeCyberCase(second);
+  assert.equal(a.urgency, "urgent");
+  assert.equal(a.nextQuestion, lost.nextQuestion);
+  assert.match(a.dialogueReply, /تمام/);
+  assert.doesNotMatch(a.dialogueReply, /ابدأ استرداد حسابك|التصنيف المبدئي/);
+  const third = [...second, agent(a.dialogueReply), user("تمام")];
+  const b = await analyzeCyberCase(third);
+  assert.equal(b.nextQuestion, lost.nextQuestion);
+  assert.notEqual(b.dialogueReply, a.dialogueReply);
+  assert.doesNotMatch(b.dialogueReply, /ابدأ استرداد حسابك|التصنيف المبدئي/);
+  const platform = await analyzeCyberCase([...third, agent(b.dialogueReply), user("واتساب")]);
+  assert.match(platform.dialogueReply, /واتساب/);
+  assert.match(platform.nextQuestion, /البريد أو رقم الهاتف/);
+  assert.equal(platform.urgency, "urgent");
+});
+test("neutral acknowledgment preserves outstanding yes/no question and does not invent facts", async () => {
+  const { initial, history } = await start();
+  let h = [...history, user("تمام")];
+  const ack = await analyzeCyberCase(h);
+  assert.equal(ack.nextQuestion, initial.nextQuestion);
+  assert.equal(ack.urgency, "elevated");
+  h = [...h, agent(ack.dialogueReply), user("طيب")];
+  const ack2 = await analyzeCyberCase(h);
+  const yes = await analyzeCyberCase([...h, agent(ack2.dialogueReply), user("ايوه")]);
+  assert.equal(yes.urgency, "urgent");
+  assert.match(yes.recommendedActions[0], /غيّر كلمة مرور/);
+});
+test("whole-turn matching does not hide urgent facts or send small talk externally", async () => {
+  const { history } = await start();
+  const before = providerCalls;
+  const hello = await analyzeCyberCase([user("السلام عليكم")], { consent: true });
+  assert.match(hello.dialogueReply, /أهلاً/);
+  assert.equal(hello.privacyLocal, true);
+  assert.equal(providerCalls, before);
+  const ack = await analyzeCyberCase([...history, user("شكرا")], { consent: true });
+  assert.match(ack.dialogueReply, /العفو/);
+  assert.equal(ack.urgency, "elevated");
+  assert.equal(providerCalls, before);
+  const mixed = await analyzeCyberCase([...history, user("طيب، أعطيته رمز التحقق وبعدها خرج حسابي من جهازي")]);
+  assert.equal(mixed.urgency, "urgent");
+  assert.match(mixed.recommendedActions[0], /استرداد حسابك/);
+  assert.equal(mixed.dialogueReply, undefined);
+});
+test("acknowledgment does not consume the incident target question", async () => {
+  const h = [user("تم اختراقي ماذا اعمل")];
+  const initial = await analyzeCyberCase(h);
+  let history = [...h, agent(initial.nextQuestion), user("طيب")];
+  const ack = await analyzeCyberCase(history);
+  history = [...history, agent(ack.dialogueReply), user("تمام")];
+  const ack2 = await analyzeCyberCase(history);
+  const clarified = await analyzeCyberCase([...history, agent(ack2.dialogueReply), user("جهازي")]);
+  assert.equal(clarified.type, "malware");
+  assert.equal(clarified.urgency, "urgent");
+});
+test("recovery channel answers advance the conversation without claiming recovery", async () => {
+  const h = [user("تم اختراق حسابي وفقدت الوصول الى حسابي")];
+  const lost = await analyzeCyberCase(h);
+  const history = [...h, agent(lost.nextQuestion), user("انستا")];
+  const platform = await analyzeCyberCase(history);
+  const answer = await analyzeCyberCase([...history, agent(platform.dialogueReply), user("لا")]);
+  assert.match(answer.dialogueReply, /دعم إنستغرام الرسمي/);
+  assert.equal(answer.urgency, "urgent");
+  assert.match(answer.observedFacts.join(" "), /فقدت الوصول/);
+});
