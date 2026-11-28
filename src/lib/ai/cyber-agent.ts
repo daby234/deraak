@@ -260,6 +260,99 @@ function classifyLocal(text: string, credentials = credentialSignals(text)): { t
   return { type: best, confidence, hits: detail.hits.slice(0, 6) };
 }
 
+// متابعة وقائية مبنية على ما صرّح به المستخدم، لا على افتراض وقوع اختراق.
+const DISCLOSURE_QUESTION = "هل شاركت رمز التحقق أو كلمة المرور مع المرسل أو أدخلتهما في موقع؟ لا تكتب الرمز أو كلمة المرور هنا.";
+const ACCESS_QUESTION = "هل ما زلت تستطيع الدخول إلى الحساب من جهاز موثوق؟";
+const SERVICE_QUESTION = "ما اسم المنصة التي فقدت الوصول إليها؟ لا تكتب اسم المستخدم أو رقم الهاتف أو أي رمز سري.";
+const SESSIONS_QUESTION = "هل راجعت الجلسات النشطة ووسائل الاسترداد وأزلت ما لا تعرفه؟";
+
+const RECOVERY_ACTIONS = [
+  "ابدأ استرداد حسابك من تطبيق المنصة أو مركز المساعدة الرسمي باستخدام خيار الحساب المخترق أو تعذر تسجيل الدخول؛ لا تستخدم روابط الرسالة المشبوهة.",
+  "أمّن البريد ورقم الهاتف المرتبطين بالحساب من جهاز موثوق، واتصل بدعم المنصة الرسمي إذا تغيّرت بيانات الاسترداد.",
+  "عند استعادة الوصول، غيّر كلمة المرور، وأنهِ الجلسات والأجهزة غير المعروفة، وراجع وسائل الاسترداد وفعّل التحقق بخطوتين.",
+  "حذّر جهات اتصالك عبر قناة أخرى من الطلبات المشبوهة باسمك، واتصل بالبنك فوراً إذا كان الحساب مالياً.",
+  "احفظ أدلة الرسائل والتوقيت دون مشاركة رموز سرية، ولا تدفع لأي شخص يدّعي استعادة الحساب.",
+];
+const SECURE_ACTIONS = [
+  "غيّر كلمة مرور الحساب فوراً من جهاز موثوق عبر التطبيق أو الموقع الرسمي؛ إن تعذر الدخول فابدأ الاسترداد الرسمي.",
+  "أنهِ الجلسات والأجهزة التي لا تعرفها وراجع البريد ورقم الهاتف ووسائل الاسترداد المرتبطة بالحساب.",
+  "فعّل التحقق بخطوتين، وأمّن البريد المرتبط وأي حساب آخر استخدم كلمة المرور نفسها.",
+  "حذّر جهات اتصالك من الطلبات المشبوهة باسمك واتصل بالبنك فوراً إن كانت بياناتك مالية.",
+  "لا تشارك رموز تحقق جديدة ولا تستخدم رابط الرسالة، واحفظ الأدلة دون نشر بيانات خاصة.",
+];
+
+function normalizeRecoveryText(text: string): string {
+  return text.normalize("NFKC").toLowerCase()
+    .replace(/[\u0640\u064b-\u065f\u0670]/g, "")
+    .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").trim();
+}
+
+function recoveryContext(
+  conversation: Array<{ role: "user" | "agent"; content: string }>,
+  type: AgentCaseType,
+) {
+  // الأسئلة السابقة ليست وقائع: لا نستعملها إلا لتفسير جواب المستخدم القصير
+  // بعد وجود سياق تصيّد أو اشتباه اختراق مستقل في نصوص المستخدم.
+  if (type !== "phishing" && type !== "account-compromise") return null;
+  let shared = false;
+  let disclosureAnswered = false;
+  let access: "unknown" | "lost" | "available" = "unknown";
+  let sessionsReviewed = false;
+  let platformAnswered = false;
+  let previousQuestion = "";
+  for (const m of conversation) {
+    if (m.role === "agent") {
+      previousQuestion = m.content;
+      continue;
+    }
+    const t = normalizeRecoveryText(m.content);
+    const yes = /^(?:نعم|ايوه|ايوا|ايوة|اجل|اي|yes|yeah|yep|صح)(?=$|[\s،,.!؟])/iu.test(t);
+    const no = /^(?:لا|كلا|no|nope)(?=$|[\s،,.!؟])/iu.test(t);
+    const explicitShare = credentialSignals(m.content).disclosed ||
+      /(?<![\p{L}])(?:ارسلت|اعطيت|عطيت|بعثت|شاركت|ادخلت)(?:ه|ها)?\s+(?:له\s+)?(?:الكود|الرمز)(?![\p{L}])/iu.test(t) &&
+      !/(?:^|[\s،؛.!؟])(?:لم|ما|لا|لن|مش|مو)\s+(?:ارسلت|اعطيت|عطيت|بعثت|شاركت|ادخلت)/iu.test(t);
+    const explicitNoShare = /(?:لم|ما|لا|لن|مش|مو)\s+(?:ارسل|اعط|عط|ابعث|ادخل|اشارك|شارك|رسل|عطيت|اعطيت|ارسلت)[\p{L}]*[^.!؟?؛،\n]{0,25}(?:الرمز|الكود|رمز التحقق|كلمة المرور)/iu.test(t);
+    if (explicitShare) { shared = true; disclosureAnswered = true; }
+    else if (explicitNoShare) disclosureAnswered = true;
+    else if (previousQuestion.includes(DISCLOSURE_QUESTION) && (yes || no)) {
+      disclosureAnswered = true;
+      if (yes) shared = true;
+    }
+
+    const lost = /(?:خرج\s+حسابي\s+من\s+جهازي|خرجني\s+من\s+الحساب|(?:طردني|سجل\s+خروجي)\s+من\s+الحساب|فقدت\s+(?:الوصول\s+(?:الي|الى)\s+)?حسابي|(?:ما\s*(?:اقدر|قدرت)|مش\s+قادر|لا\s+(?:استطيع|اقدر)|لم\s+اعد\s+استطيع)\s+(?:ادخل|الدخول)(?:\s+(?:الي|الى|علي|على))?\s+(?:حسابي|الحساب)|ما\s*عد\s*اقدر\s+ادخل\s+(?:حسابي|الحساب)|(?:i\s+)?(?:lost access to|can't access|cannot access|can no longer access)\s+(?:my|the)\s+account|locked out of my account)/iu.test(t);
+    const available = /(?:استعدت\s+(?:حسابي|الحساب)|رجع\s+(?:لي\s+)?حسابي|(?:ما\s+زلت|لا\s+ازل|لسه)\s+(?:اقدر|استطيع)\s+(?:ادخل|الدخول)|(?:اقدر|استطيع)\s+ادخل\s+(?:حسابي|الحساب)|(?:i\s+)?(?:recovered|regained access to|can still access)\s+my\s+account)/iu.test(t);
+    // لا نعدّ نفي القدرة على الدخول إثباتاً لقدرة الدخول؛ حالة الفقد مقدّمة.
+    if (lost) access = "lost";
+    else if (available && !/(?:^|[\s،؛.!؟])(?:لم|ما|لا|لن)\s+(?:استعدت|رجع)/iu.test(t)) access = "available";
+    else if (previousQuestion.includes(ACCESS_QUESTION)) {
+      if (yes) access = "available";
+      else if (no) access = "lost";
+    }
+    if (previousQuestion.includes(SERVICE_QUESTION) && t.length > 1 && !yes && !no) platformAnswered = true;
+    if (previousQuestion.includes(SESSIONS_QUESTION) && yes) sessionsReviewed = true;
+    previousQuestion = "";
+  }
+  if (access === "lost") return {
+    actions: RECOVERY_ACTIONS,
+    question: platformAnswered ? null : SERVICE_QUESTION,
+    urgent: true,
+    fact: "ذكرت أنك فقدت الوصول إلى الحساب؛ السبب لم يُتحقق منه.",
+  };
+  if (shared || type === "account-compromise") return {
+    actions: SECURE_ACTIONS,
+    question: sessionsReviewed ? null : access === "available" ? SESSIONS_QUESTION : ACCESS_QUESTION,
+    urgent: shared || access === "available",
+    fact: shared ? "ذكرت أنك شاركت بيانات دخول أو رمز تحقق؛ قد تكون معرضة للاستغلال." : null,
+  };
+  if (disclosureAnswered) return {
+    actions: RECOMMENDED.phishing,
+    question: "هل تحققت من حالة الحساب عبر التطبيق الرسمي دون فتح رابط الرسالة؟",
+    urgent: false,
+    fact: null,
+  };
+  return null;
+}
+
 // ═══ التحليل الموحد ═══
 
 const BASE_LIMITATIONS = [
@@ -276,7 +369,8 @@ const AGENT_SYSTEM = `أنت وكيل تحليل دفاعي لمنصة درعك 
 4) أعد JSON فقط بهذا الشكل بلا أي كلام حوله:
 {"type":"blackmail|phishing|impersonation|financial-fraud|account-compromise|malware|unknown","confidence":"low|medium|high","observedFacts":["..."],"inferences":["..."],"recommendedActions":["..."],"urgency":"routine|elevated|urgent","nextQuestion":"سؤال عربي واحد قصير أو فارغ","limitations":["..."]}
 5) الحقول بالعربية. لا تختلق مؤشرات لم ترد في النص.
-6) إذا طلبت رسالة رمز التحقق أو كلمة المرور مع تهديد بإغلاق الحساب، فهذه قرائن تصيّد تستدعي احتياطات اليوم، لا إثبات اختراق. قدّم إجراءات حماية فورية قبل سؤال متابعة واحد، ولا تطلب أبداً كتابة كلمة المرور أو رمز التحقق.`;
+6) إذا طلبت رسالة رمز التحقق أو كلمة المرور مع تهديد بإغلاق الحساب، فهذه قرائن تصيّد تستدعي احتياطات اليوم، لا إثبات اختراق. قدّم إجراءات حماية فورية قبل سؤال متابعة واحد، ولا تطلب أبداً كتابة كلمة المرور أو رمز التحقق.
+7) عند تصريح المستخدم بمشاركة رمز أو كلمة مرور، قدّم تأمين الحساب أولاً. عند فقد الوصول، قدّم الاسترداد الرسمي وتأمين وسائل الاسترداد أولاً. لا تكرر سؤالاً أجاب عنه المستخدم، ولا تدّعِ تحقق الاختراق.`;
 
 function urgencyOf(type: AgentCaseType, confidence: ConfidenceLevel, disclosed = false): AgentOutcome["urgency"] {
   if (type === "phishing") return disclosed ? "urgent" : "elevated";
@@ -296,9 +390,11 @@ export async function analyzeCyberCase(
   const userTurns = conversation.filter((m) => m.role === "user").length;
   const credentials = credentialSignals(userText);
   const local = classifyLocal(userText, credentials);
+  const recovery = recoveryContext(conversation, local.type);
   const iocs = extractIocs(userText);
 
   const observed = iocs.map((i) => `ورد في نصك ${i.kind === "phone" ? "رقم مقنّع" : i.kind === "url" ? "رابط" : i.kind}: ${i.display} (${i.ref})`);
+  if (recovery?.fact) observed.push(recovery.fact);
   const inferences = local.hits.length
     ? [`مؤشرات لغوية تُشبه أنماط «${AGENT_CASE_LABELS[local.type]}»: ${local.hits.join("، ")}`]
     : ["لا مؤشرات لغوية كافية للتصنيف — الحالة غير محسومة"];
@@ -319,9 +415,9 @@ export async function analyzeCyberCase(
         : "مؤشرات ضعيفة أو متناقضة — التصنيف مبدئي جداً",
     evidenceRefs: iocs.map((i) => i.ref),
     iocs,
-    recommendedActions: RECOMMENDED[local.type],
-    urgency: urgencyOf(local.type, local.confidence, credentials.disclosed),
-    nextQuestion: userTurns >= 6 ? null : nextQuestion(local.type, Math.max(0, userTurns - 1)),
+    recommendedActions: recovery?.actions ?? RECOMMENDED[local.type],
+    urgency: recovery?.urgent ? "urgent" : urgencyOf(local.type, local.confidence, credentials.disclosed),
+    nextQuestion: userTurns >= 6 ? null : recovery ? recovery.question : nextQuestion(local.type, Math.max(0, userTurns - 1)),
     dataSources: ["قواعد درعك المحلية (معجم تهديدات عربي/إنجليزي)"],
     asOf: new Date().toISOString(),
     limitations: [...BASE_LIMITATIONS],
@@ -373,13 +469,13 @@ export async function analyzeCyberCase(
     confidenceLevel: aiConf ?? outcome.confidenceLevel,
     observedFacts: [...outcome.observedFacts, ...(facts ?? [])],
     inferences: [...infs ?? []].map((x) => `${x} (مبدئي من النموذج — ليس إثباتاً)`),
-    recommendedActions: credentials.requested && local.type === "phishing"
+    recommendedActions: recovery || (credentials.requested && local.type === "phishing")
       ? [...new Set([...outcome.recommendedActions, ...(acts ?? [])])].slice(0, 8)
       : acts?.length ? acts : outcome.recommendedActions,
     // الإثراء لا يخفض أولوية السلامة المحلية، خصوصاً عند مشاركة بيانات الدخول.
     urgency: outcome.urgency === "urgent" || aiUrg === "urgent" ? "urgent"
       : outcome.urgency === "elevated" || aiUrg === "elevated" ? "elevated" : "routine",
-    nextQuestion: q,
+    nextQuestion: recovery || userTurns >= 6 ? outcome.nextQuestion : q,
     dataSources: [...outcome.dataSources, `نموذج خارجي (${res.engine}) — إثراء بموافقة صريحة`],
     limitations: [...(lims ?? []), ...outcome.limitations],
   };
