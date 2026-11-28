@@ -24,6 +24,7 @@ interface AgentOutcome {
   recommendedActions: string[];
   urgency: "routine" | "elevated" | "urgent";
   nextQuestion: string | null;
+  dialogueReply?: string;
   limitations: string[];
   dataSources: string[];
   asOf: string;
@@ -78,7 +79,7 @@ export function CyberAiAgent() {
       }
       setResult(data);
       // لا تُخفِ التصنيف والنصيحة في لوحة التفاصيل: اعرض ملخصهما في الحوار نفسه.
-      const reply = [
+      const reply = data.dialogueReply ?? [
         `التصنيف المبدئي: ${data.typeLabel} — ${URGENCY[data.urgency].label}.`,
         ...data.recommendedActions.slice(0, 2),
         ...(data.nextQuestion ? [data.nextQuestion] : []),
