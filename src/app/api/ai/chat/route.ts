@@ -33,6 +33,8 @@ const bodySchema = z.object({
   engine: z.enum(["auto", "zai", "openai"]).default("auto"),
   /** v3.4.3 — موافقة صريحة على إرسال المحتوى لخدمة نموذج خارجي. false/الغياب = محلي حصراً */
   consent: z.boolean().default(false),
+  /** Opt-in browser model, no server-side external provider call. */
+  browserModel: z.boolean().default(false),
 });
 
 function bad(message: string, status = 400) {
@@ -68,9 +70,11 @@ export async function POST(request: Request) {
   if (history.at(-1)?.role !== "user") return bad("اكتب سؤالك أولاً");
 
   const local = await publicDialogue(history);
+  // Browser mode never invokes an external model. Only a fixed educational
+  // prompt may be returned for optional generation on the user's own device.
   // Never send a public incident transcript to an external service via this
   // route. Consent enables only a fixed, generic educational question.
-  const externalAllowed = parsed.data.consent && !!local.educationalPrompt;
+  const externalAllowed = !parsed.data.browserModel && parsed.data.consent && !!local.educationalPrompt;
   if (!externalAllowed) {
     recordAiCall("chat", { mode: "local" });
     return NextResponse.json({
@@ -78,6 +82,7 @@ export async function POST(request: Request) {
       mode: "local",
       engine: "local",
       consentLocal: true,
+      ...(parsed.data.browserModel && local.browserPrompt ? { browserPrompt: local.browserPrompt } : {}),
       note: "رد سياقي من قواعد درعك المحلية — لم يُرسل نص محادثتك إلى نموذج خارجي. ليس نموذجاً لغوياً توليدياً.",
     });
   }
