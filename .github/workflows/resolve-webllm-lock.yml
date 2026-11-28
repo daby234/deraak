@@ -1,0 +1,34 @@
+name: Resolve pinned WebLLM lockfile (temporary)
+on:
+  push:
+    branches:
+      - ghost-browser-qwen-v1
+    paths:
+      - .github/workflows/resolve-webllm-lock.yml
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cp package-lock.json /tmp/deraak-lock-before.json
+      - run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - name: Print lockfile delta only
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const old = JSON.parse(fs.readFileSync('/tmp/deraak-lock-before.json','utf8'));
+          const next = JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          for (const [key, value] of Object.entries(next.packages)) {
+            if (JSON.stringify(old.packages[key]) !== JSON.stringify(value)) console.log('LOCK_CHANGE:'+JSON.stringify([key,value]));
+          }
+          for (const key of Object.keys(old.packages)) if (!(key in next.packages)) console.log('LOCK_REMOVE:'+JSON.stringify(key));
+          console.log('LOCK_DELTA_COMPLETE');
+          NODE
