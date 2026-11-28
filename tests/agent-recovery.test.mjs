@@ -387,3 +387,29 @@ test("public assistant provides reporting instructions without claiming action t
   assert.match(out.reply, /قسم مكافحة الابتزاز/);
   assert.equal(out.educationalPrompt, undefined);
 });
+
+test("browser enrichment accepts educational followups but does not expose actual user content", async () => {
+  const first = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟")]);
+  assert.ok(first.browserPrompt);
+  const follow = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟"), assistant(first.reply), user("هات مثال")]);
+  assert.match(follow.browserPrompt, /مثالاً تعليمياً/);
+  assert.equal(follow.reply, first.reply);
+  const raw = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟ secret-123-example")]);
+  assert.equal(raw.browserPrompt, first.browserPrompt);
+  const emergency = await publicDialogue([user("حسابي انسرق ايش اعمل"), assistant("هل تستطيع الدخول؟"), user("هات مثال")]);
+  assert.equal(emergency.browserPrompt, undefined);
+  const physical = await publicDialogue([user("واحد يهددني بالقتل"), assistant("هل أنت آمن؟"), user("كيف أحمي حسابي من الاختراق؟")]);
+  assert.equal(physical.browserPrompt, undefined);
+});
+test("browser education output is optional and filters empty, unsafe or non-Arabic content", () => {
+  const source = readFileSync(new URL("../src/lib/ai/browser-education.ts", import.meta.url), "utf8");
+  const out = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  const m = { exports: {} };
+  new Function("module", "exports", out)(m, m.exports);
+  const clean = m.exports.cleanQwenExplanation;
+  assert.ok(clean("مثال تعليمي: استخدم كلمات مرور مختلفة لحساباتك ولا تشاركها مع أي شخص."));
+  assert.equal(clean(""), null);
+  assert.equal(clean("This is a long English explanation without Arabic text."), null);
+  assert.equal(clean("للحماية افتح الرابط https://example.com وأدخل البيانات."), null);
+  assert.equal(clean("أرسل لي رمز التحقق ثم سأساعدك في تأمين الحساب."), null);
+});
