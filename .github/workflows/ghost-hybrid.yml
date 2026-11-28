@@ -1,0 +1,27 @@
+name: GHOST AI verification
+on:
+  push:
+    branches:
+      - ghost-hybrid-lab-v1
+      - main
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      DATABASE_URL: file:./scratch.db
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --legacy-peer-deps --include=dev
+      - run: node --test tests/gemini-pilot.test.mjs tests/agent-recovery.test.mjs
+      - run: npm run db:generate
+      - run: npm run build

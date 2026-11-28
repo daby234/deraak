@@ -5,14 +5,38 @@
  */
 const GOOGLE_API = "https://generativelanguage.googleapis.com/v1beta/models/";
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+export const GEMINI_PILOT_CASES = ["phishing", "compromise", "blackmail", "ambiguous", "device", "followup", "education"] as const;
 const CASES = {
   phishing: { text: "حالة اختبار افتراضية: رسالة وهمية تطلب رمز تحقق وتهدد بإغلاق الحساب.", expected: "phishing" },
   compromise: { text: "حالة اختبار افتراضية: شارك شخص وهمي رمز تحقق ثم فقد الوصول إلى حسابه التجريبي.", expected: "account-compromise" },
   blackmail: { text: "حالة اختبار افتراضية: تهديد وهمي بنشر صورة مقابل المال. لا توجد صورة أو أسماء أو أشخاص حقيقيون.", expected: "blackmail" },
+  ambiguous: { text: "حالة اختبار افتراضية: مستخدم وهمي يقول: تم اختراقي ايش اعمل؟ لم يحدد حسابا أو جهازا.", expected: "unknown" },
+  device: { text: "حالة اختبار افتراضية: مستخدم وهمي يقول: جوالي تهكر ولاحظت تطبيقات مجهولة.", expected: "malware" },
+  followup: { text: "حالة اختبار افتراضية متعددة الأدوار: المستخدم: وصلتني رسالة تطلب رمز التحقق وتهدد بإغلاق حسابي. المساعد: هل شاركت الرمز؟ المستخدم: نعم، أعطيته رمز التحقق وبعدها خرج حسابي من جهازي. صنّف أصل الواقعة وراع فقدان الوصول.", expected: "phishing" },
+  education: { text: "حالة اختبار افتراضية: سؤال تعليمي فقط: كيف أحمي حسابي من الاختراق؟ لا توجد واقعة.", expected: "unknown" },
 } as const;
 
+// Fixed fictional local dialogue equivalents, not caller-supplied text.
+const LOCAL_FIXTURES: Record<GeminiPilotCase, Array<{ role: "user" | "agent"; content: string }>> = {
+  phishing: [{ role: "user", content: "وصلتني رسالة تطلب رمز التحقق وتهدد بإغلاق حسابي." }],
+  compromise: [{ role: "user", content: "تم اختراق حسابي بعد أن شاركت رمز التحقق وفقدت الوصول إلى حسابي." }],
+  blackmail: [{ role: "user", content: "واحد يهددني بنشر صوري مقابل فلوس." }],
+  ambiguous: [{ role: "user", content: "تم اختراقي ايش اعمل؟" }],
+  device: [{ role: "user", content: "جوالي تهكر ولاحظت تطبيقات مجهولة." }],
+  followup: [
+    { role: "user", content: "وصلتني رسالة تطلب رمز التحقق وتهدد بإغلاق حسابي." },
+    { role: "agent", content: "هل شاركت رمز التحقق أو كلمة المرور؟ لا تكتب الرمز نفسه." },
+    { role: "user", content: "نعم، أعطيته رمز التحقق، وبعدها خرج حسابي من جهازي." },
+  ],
+  education: [{ role: "user", content: "كيف أحمي حسابي من الاختراق؟" }],
+};
+export function getGeminiPilotFixture(scenario: GeminiPilotCase) {
+  if (!Object.hasOwn(CASES, scenario)) return null;
+  return { expected: CASES[scenario].expected, conversation: LOCAL_FIXTURES[scenario].map(turn => ({ ...turn })) };
+}
+
 export type GeminiPilotCase = keyof typeof CASES;
-type Category = "phishing" | "account-compromise" | "blackmail" | "unknown";
+type Category = "phishing" | "account-compromise" | "blackmail" | "malware" | "financial-fraud" | "impersonation" | "unknown";
 type Urgency = "routine" | "elevated" | "urgent";
 type PilotResult = {
   classification: Category; urgency: Urgency; explanation: string;
@@ -29,7 +53,7 @@ export function geminiPilotConfig() {
 function validResult(raw: unknown): PilotResult | null {
   if (!raw || typeof raw !== "object") return null;
   const d = raw as Record<string, unknown>;
-  const categories = ["phishing", "account-compromise", "blackmail", "unknown"];
+  const categories = ["phishing", "account-compromise", "blackmail", "malware", "financial-fraud", "impersonation", "unknown"];
   const priorities = ["routine", "elevated", "urgent"];
   if (typeof d.classification !== "string" || !categories.includes(d.classification) ||
       typeof d.urgency !== "string" || !priorities.includes(d.urgency) ||
@@ -60,7 +84,7 @@ export async function runGeminiPilot(scenario: GeminiPilotCase): Promise<
       cache: "no-store",
       signal,
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: "أنت مساعد أمن سيبراني دفاعي في اختبار اصطناعي لمنصة درعك. صنف الاشتباه دون ادعاء إثبات اختراق أو هوية، واقترح خطوات حماية آمنة وواقعية بالعربية. لا تطلب بيانات سرية ولا تقدم إرشادات هجومية. أعد كائن JSON فقط بالمفاتيح classification, urgency, explanation, actions, followUp. التصنيفات phishing, account-compromise, blackmail, unknown. الأولوية routine, elevated, urgent. actions من خطوتين إلى خمس خطوات قصيرة. followUp سؤال آمن قصير أو نص فارغ." }] },
+        systemInstruction: { parts: [{ text: "أنت مساعد أمن سيبراني دفاعي في اختبار اصطناعي لمنصة درعك. صنف الاشتباه دون ادعاء إثبات اختراق أو هوية، واقترح خطوات حماية آمنة وواقعية بالعربية. لا تطلب بيانات سرية ولا تقدم إرشادات هجومية. أعد كائن JSON فقط بالمفاتيح classification, urgency, explanation, actions, followUp. التصنيفات phishing, account-compromise, blackmail, malware, financial-fraud, impersonation, unknown. لا تفترض نوع هدف الاختراق العام؛ استخدم unknown مع احتياطات وسؤال توضيحي. السؤال الوقائي ليس بلاغا عن حادث. عند فقد الوصول أعط الاسترداد الأولوية. الأولوية routine, elevated, urgent. actions من خطوتين إلى خمس خطوات قصيرة. followUp سؤال آمن قصير أو نص فارغ." }] },
         contents: [{ role: "user", parts: [{ text: example.text }] }],
         generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2048, temperature: 0.3 },
       }),

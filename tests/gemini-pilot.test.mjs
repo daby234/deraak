@@ -57,3 +57,64 @@ test("invalid and incomplete structured responses are rejected, wrong classifica
   const out = await runGeminiPilot("phishing");
   assert.equal(out.ok, true); assert.equal(out.matchesExpected, false);
 });
+
+test("seven fixed fixtures, multi-turn dialogue, education control, no arbitrary text", async () => {
+  const { GEMINI_PILOT_CASES, getGeminiPilotFixture } = module.exports;
+  assert.equal(GEMINI_PILOT_CASES.length, 7);
+  assert.equal(getGeminiPilotFixture("private text"), null);
+  assert.equal(getGeminiPilotFixture("followup").conversation.length, 3);
+  assert.equal(getGeminiPilotFixture("education").expected, "unknown");
+  calls = []; response = good({ ...valid, classification: "malware" });
+  assert.equal((await runGeminiPilot("device")).matchesExpected, true);
+  assert.match(JSON.parse(calls[0].options.body).contents[0].parts[0].text, /حالة اختبار افتراضية/);
+});
+const hybridSource = readFileSync(new URL("../src/lib/ai/gemini-hybrid.ts", import.meta.url), "utf8");
+const hybridOutput = ts.transpileModule(hybridSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+const hybridModule = { exports: {} };
+let localCalls = [], localUrgency = "urgent", localType = "phishing", remoteOverride;
+new Function("require", "module", "exports", hybridOutput)((id) => {
+  if (id === "@/lib/ai/gemini-pilot") return { ...module.exports, runGeminiPilot: async (scenario) => {
+    assert.ok(localCalls.length, "local first");
+    return remoteOverride ?? runGeminiPilot(scenario);
+  }};
+  if (id === "@/lib/ai/cyber-agent") return { analyzeCyberCase: async (conversation, opts) => {
+    localCalls.push({ conversation, opts });
+    return { type: localType, urgency: localUrgency, recommendedActions: ["local-first"], nextQuestion: "local question" };
+  }};
+  throw new Error("Unexpected import: " + id);
+}, hybridModule, hybridModule.exports);
+const { runGeminiHybrid } = hybridModule.exports;
+test("hybrid uses only fixtures, disables external consent and metrics; never downgrades urgency", async () => {
+  localCalls = []; calls = []; response = good(valid);
+  assert.deepEqual(await runGeminiHybrid("private victim details"), { ok: false, reason: "invalid-case" });
+  assert.equal(localCalls.length, 0); assert.equal(calls.length, 0);
+  const out = await runGeminiHybrid("phishing");
+  assert.equal(out.hybrid.mode, "agreement");
+  assert.deepEqual(localCalls[0].opts, { consent: false, recordMetrics: false });
+  assert.equal(out.hybrid.urgency, "urgent");
+  assert.deepEqual(out.hybrid.actions, ["local-first"]);
+  assert.equal(out.hybrid.followUp, "local question");
+});
+test("escalation only on expected agreement; disagreements are visible", async () => {
+  localCalls = []; localUrgency = "elevated"; response = good({ ...valid, urgency: "urgent" });
+  assert.equal((await runGeminiHybrid("phishing")).hybrid.urgency, "urgent");
+  response = good({ ...valid, classification: "blackmail", urgency: "urgent" });
+  let out = await runGeminiHybrid("phishing");
+  assert.equal(out.hybrid.mode, "disagreement");
+  assert.equal(out.hybrid.urgency, "elevated");
+  localType = "blackmail";
+  out = await runGeminiHybrid("phishing");
+  assert.equal(out.hybrid.mode, "disagreement");
+  assert.equal(out.local.matchesExpected, false);
+  localType = "phishing";
+});
+test("provider failure retains local protection", async () => {
+  localCalls = []; remoteOverride = { ok: false, reason: "quota" };
+  try {
+    const out = await runGeminiHybrid("phishing");
+    assert.equal(out.ok, false); assert.equal(out.reason, "quota");
+    assert.equal(out.hybrid.mode, "local-fallback");
+    assert.deepEqual(out.hybrid.actions, ["local-first"]);
+    assert.equal(out.hybrid.urgency, "elevated");
+  } finally { remoteOverride = undefined; }
+});

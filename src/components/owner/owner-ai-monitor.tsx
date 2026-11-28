@@ -25,6 +25,8 @@ interface GeminiPilotResult {
   engine?: string;
   model?: string;
   matchesExpected?: boolean;
+  local?: { classification: string; urgency: string; actions: string[]; followUp: string | null; matchesExpected: boolean };
+  hybrid?: { mode: "agreement" | "disagreement" | "local-fallback"; classification: string; urgency: string; actions: string[]; followUp: string | null; expected: string };
   result?: { classification: string; urgency: string; explanation: string; actions: string[]; followUp: string };
 }
 interface MonitorData {
@@ -78,7 +80,7 @@ export function OwnerAiMonitor() {
   const [data, setData] = useState<MonitorData | null>(null);
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState(false);
-  const [geminiCase, setGeminiCase] = useState<"phishing" | "compromise" | "blackmail">("phishing");
+  const [geminiCase, setGeminiCase] = useState<"phishing" | "compromise" | "blackmail" | "ambiguous" | "device" | "followup" | "education">("phishing");
   const [geminiLoading, setGeminiLoading] = useState(false);
   const [geminiResult, setGeminiResult] = useState<GeminiPilotResult | null>(null);
 
@@ -188,26 +190,41 @@ export function OwnerAiMonitor() {
 
       {/* تجربة Gemini منفصلة عن معالجة محادثات المستخدمين. */}
       <div className="rounded-2xl border border-primary/25 bg-card/50 p-4">
-        <p className="text-sm font-extrabold text-foreground">GHOST AI — تجربة Gemini للمالك</p>
+        <p className="text-sm font-extrabold text-foreground">GHOST AI — مختبر المقارنة الهجين للمالك</p>
         <p className="mt-1 text-xs text-muted-foreground">
           {data.geminiPilot?.configured ? "المفتاح مهيأ — الاستجابة الحية لم تثبت إلا بعد الاختبار." : "غير مهيأ — أضف GEMINI_API_KEY إلى إعدادات الخادم."}
           {" "}النموذج: <span dir="ltr">{data.geminiPilot?.model ?? "—"}</span>
         </p>
-        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">اختبار للمالك البالغ فقط، بحالات اصطناعية ثابتة دون أي نص أو بيانات من المستخدمين. لا يشغّل Gemini في المحادثات العامة. الخطة المجانية قد تستخدم مدخلات الاختبار لتحسين خدمات Google.</p>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">اختبار تطوير للمالك البالغ فقط بحالات اصطناعية ثابتة. التحليل المحلي أولاً؛ لا ترسل محادثات المستخدمين إلى Gemini. عند التعطل أو الاختلاف تعتمد نتيجة المحلي مؤقتاً ولا تُخفض الأولوية المحلية. إرشادات Gemini منفصلة للمراجعة. الخطة المجانية قد تستخدم مدخلات الاختبار لتحسين خدمات Google.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <select aria-label="حالة الاختبار الاصطناعية" value={geminiCase} disabled={geminiLoading} onChange={e => { setGeminiCase(e.target.value as typeof geminiCase); setGeminiResult(null); }} className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground">
             <option value="phishing">تصيّد احتيالي وهمي</option>
             <option value="compromise">فقدان حساب تجريبي</option>
             <option value="blackmail">ابتزاز وهمي</option>
+            <option value="ambiguous">بلاغ اختراق مبهم</option>
+            <option value="device">اشتباه اختراق هاتف</option>
+            <option value="followup">تصيد — متابعة وفقدان الوصول</option>
+            <option value="education">سؤال وقائي بلا حادث</option>
           </select>
-          <Button type="button" size="sm" disabled={geminiLoading || !data.geminiPilot?.configured} onClick={() => void testGemini()} className="gap-1.5">
+          <Button type="button" size="sm" disabled={geminiLoading} onClick={() => void testGemini()} className="gap-1.5">
             {geminiLoading && <Loader2 className="size-4 animate-spin" aria-hidden />}
-            إرسال حالة اختبار اصطناعية إلى Gemini
+            تشغيل مقارنة محلية وGemini
           </Button>
         </div>
+        {geminiResult?.local && geminiResult.hybrid && (
+          <div className="mt-3 rounded-xl border border-border bg-background/50 p-3 text-xs leading-relaxed" role="status">
+            <p className="font-bold text-foreground">التحليل المحلي — دون إرسال المحادثة إلى مزود خارجي</p>
+            <p>التصنيف: {geminiResult.local.classification} · الأولوية: {geminiResult.local.urgency}</p>
+            <p>التوقع: {geminiResult.hybrid.expected} — {geminiResult.local.matchesExpected ? "مطابق" : "مختلف، يحتاج مراجعة"}</p>
+            <p className="mt-2 font-bold text-foreground">قرار المختبر: {geminiResult.hybrid.mode === "agreement" ? "اتفاق المحركين مع التوقع" : geminiResult.hybrid.mode === "local-fallback" ? "رجوع للمحلي لتعذر Gemini" : "اختلاف — مراجعة مطلوبة، اعتماد المحلي مؤقتاً"}</p>
+            <p>التصنيف: {geminiResult.hybrid.classification} · الأولوية: {geminiResult.hybrid.urgency}</p>
+            <ol className="mt-2 list-decimal space-y-1 pr-5">{geminiResult.hybrid.actions.map((a, i) => <li key={i}>{a}</li>)}</ol>
+            {geminiResult.hybrid.followUp && <p>{geminiResult.hybrid.followUp}</p>}
+          </div>
+        )}
         {geminiResult?.ok && geminiResult.result && (
           <div className="mt-3 rounded-xl border border-border bg-background/50 p-3 text-xs leading-relaxed" role="status">
-            <p className="font-bold text-emerald-300">استجابة حية من Gemini — نموذج {geminiResult.model}</p>
+            <p className="font-bold text-emerald-300">استجابة حية من Gemini للمراجعة — نموذج {geminiResult.model}</p>
             <p className="mt-1">التصنيف: {geminiResult.result.classification} · الأولوية: {geminiResult.result.urgency}</p>
             <p>{geminiResult.matchesExpected ? "التصنيف يطابق التوقع الاختباري." : "التصنيف مختلف عن التوقع الاختباري ويحتاج مراجعة."}</p>
             <p className="mt-2">{geminiResult.result.explanation}</p>
@@ -215,7 +232,7 @@ export function OwnerAiMonitor() {
             <p className="mt-2">{geminiResult.result.followUp}</p>
           </div>
         )}
-        {geminiResult && !geminiResult.ok && <p className="mt-2 text-xs font-bold text-amber-300" role="alert">لم ينجح الاختبار: {geminiResult.reason ?? "unknown"}. لم تُستخدم بيانات مستخدمين.</p>}
+        {geminiResult && !geminiResult.ok && <p className="mt-2 text-xs font-bold text-amber-300" role="alert">لم تكتمل استجابة Gemini: {geminiResult.reason ?? "unknown"}. لم تُستخدم بيانات مستخدمين.</p>}
       </div>
 
       {/* عدادات الاستخدام */}

@@ -441,7 +441,7 @@ function urgencyOf(type: AgentCaseType, confidence: ConfidenceLevel, disclosed =
 /** التحليل الموحد — محلي دائماً أولاً؛ الإثراء الخارجي بموافقة صريحة حصراً */
 export async function analyzeCyberCase(
   conversation: Array<{ role: "user" | "agent"; content: string }>,
-  opts?: { consent?: boolean; engine?: EnginePref }
+  opts?: { consent?: boolean; engine?: EnginePref; recordMetrics?: boolean }
 ): Promise<AgentOutcome> {
   const consent = opts?.consent === true;
   const userText = conversation.filter((m) => m.role === "user").map((m) => m.content).join("\n\n");
@@ -487,8 +487,10 @@ export async function analyzeCyberCase(
   };
 
   if (!consent) {
-    recordAiReject("agent", "consent-local");
-    recordAiCall("agent", { mode: "local" });
+    if (opts?.recordMetrics !== false) {
+      recordAiReject("agent", "consent-local");
+      recordAiCall("agent", { mode: "local" });
+    }
     return outcome;
   }
 
