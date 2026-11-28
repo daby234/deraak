@@ -3,7 +3,7 @@ import { z } from "zod";
 import { checkAiRateShared, type AiRateKind } from "@/lib/ai/rate-limit";
 import { ASSISTANT_SYSTEM } from "@/lib/ai/prompts";
 import { chatTextE, sanitizeText, invalidateZAI } from "@/lib/ai/zai";
-import { localAssistantAnswer } from "@/lib/ai/engines";
+import { publicDialogue } from "@/lib/ai/public-dialogue";
 import { getIP } from "@/lib/auth/ip";
 import { recordAiCall, recordAiReject } from "@/lib/ai/metrics";
 
@@ -60,36 +60,37 @@ export async function POST(request: Request) {
     return bad(parsed.error.issues[0]?.message ?? "بيانات غير صالحة");
   }
 
-  // تنظيف + تقليص التاريخ إلى آخر 12 رسالة (نظام + سياق كافٍ بلا ضخامة)
+  // Bounded history; the client retains the first user turn plus recent turns.
   const history = parsed.data.messages
-    .slice(-12)
+    .slice(-14)
     .map((m) => ({ role: m.role, content: sanitizeText(m.content, 2000) }))
     .filter((m) => m.content.length > 0);
-  if (!history.some((m) => m.role === "user")) return bad("اكتب سؤالك أولاً");
+  if (history.at(-1)?.role !== "user") return bad("اكتب سؤالك أولاً");
 
-  // الموافقة على المعالجة الخارجية — خادمية وحاسمة: بلا موافقة لا يخرج المحتوى
-  const externalAllowed = parsed.data.consent;
+  const local = await publicDialogue(history);
+  // Never send a public incident transcript to an external service via this
+  // route. Consent enables only a fixed, generic educational question.
+  const externalAllowed = parsed.data.consent && !!local.educationalPrompt;
   if (!externalAllowed) {
-    const fallback = localAssistantAnswer(history);
     recordAiCall("chat", { mode: "local" });
     return NextResponse.json({
-      reply: fallback,
+      reply: local.reply,
       mode: "local",
       engine: "local",
       consentLocal: true,
-      note: "رد من محرك القواعد المحلي (وضع تجريبي) — لم تُفعّل الموافقة على معالجة المحتوى عبر نموذج خارجي، فلم يُرسل شيء لخدمة النموذج. المحرك المحلي يغطي الحالات الشائعة بإجابات جاهزة.",
+      note: "رد سياقي من قواعد درعك المحلية — لم يُرسل نص محادثتك إلى نموذج خارجي. ليس نموذجاً لغوياً توليدياً.",
     });
   }
 
   const res = await chatTextE(
-    [{ role: "system", content: ASSISTANT_SYSTEM }, ...history.map((m) => ({ role: m.role, content: m.content }))],
+    [{ role: "system", content: ASSISTANT_SYSTEM }, { role: "user", content: local.educationalPrompt! }],
     32_000,
     parsed.data.engine,
   );
 
   if (res) {
     recordAiCall("chat", { mode: "ai" });
-    return NextResponse.json({ reply: res.text, mode: "ai", engine: res.engine });
+    return NextResponse.json({ reply: res.text, mode: "ai", engine: res.engine, note: "أُرسل سؤال تعليمي عام ثابت فقط، وليس نص محادثتك." });
   }
 
   // المسار التجريبي — محرك قواعد محلي مع إعلان صادق يوضح سبب عدم توفر المطلوب
@@ -99,11 +100,11 @@ export async function POST(request: Request) {
     parsed.data.engine === "openai"
       ? "رد من محرك قواعد محلي (وضع تجريبي) — خدمة OpenAI غير متاحة: إما أن المفتاح OPENAI_API_KEY غير مضبوط على الخادم أو أن الطلب فشل."
       : "رد من محرك قواعد محلي (وضع تجريبي) — خدمة النموذج اللغوي غير متاحة حالياً.";
-  const fallback = localAssistantAnswer(history);
   return NextResponse.json({
-    reply: fallback,
+    reply: local.reply,
     mode: "local",
     engine: "local",
+    consentLocal: true,
     note,
     ...(rate.degraded ? { degraded: true } : {}),
   });
