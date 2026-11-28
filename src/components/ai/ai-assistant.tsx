@@ -8,11 +8,12 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Bot, Loader2, RotateCcw, SendHorizonal, ShieldCheck, User } from "lucide-react";
+import { Bot, Cpu, Loader2, RotateCcw, SendHorizonal, ShieldCheck, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { ModeBadge, type AiMode, type EngineChoice, type EngineUsedUI } from "@/components/ai/ai-shared";
+import { useBrowserQwen } from "@/components/ai/use-browser-qwen";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -20,6 +21,7 @@ interface ChatMessage {
   mode?: AiMode;
   engine?: EngineUsedUI;
   note?: string;
+  browserExplanation?: string;
 }
 
 const SUGGESTIONS = [
@@ -48,6 +50,7 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
   const [consent, setConsent] = useState<boolean | null>(null); // null = لم يقرر بعد
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastLength = useRef(0);
+  const qwen = useBrowserQwen();
 
   // قراءة الموافقة المحفوظة محلياً على الجهاز — بعد أول رسم لتجنب تعارض الترطيب
   useEffect(() => {
@@ -93,7 +96,8 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           engine,
-          consent: consent === true,
+          consent: consent === true && !qwen.enabled,
+          browserModel: qwen.enabled,
           messages: bounded.map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
         }),
       });
@@ -103,7 +107,14 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
         restoreFailedTurn();
         return;
       }
-      setMessages((prev) => [...prev, { role: "assistant", content: data.reply as string, mode: data.mode as AiMode, engine: data.engine as EngineUsedUI, note: typeof data.note === "string" ? data.note : undefined }]);
+      const safeReply: ChatMessage = { role: "assistant", content: data.reply as string, mode: data.mode as AiMode, engine: data.engine as EngineUsedUI, note: typeof data.note === "string" ? data.note : undefined };
+      // Keep the authoritative local answer visible immediately; generated
+      // educational enrichment is optional and never fed back into history.
+      setMessages([...next, safeReply]);
+      if (qwen.ready && typeof data.browserPrompt === "string") {
+        const extra = await qwen.explain(data.browserPrompt, safeReply.content);
+        if (extra) setMessages([...next, { ...safeReply, browserExplanation: extra }]);
+      }
     } catch {
       setError("انقطع الاتصال — أعد المحاولة");
       restoreFailedTurn();
@@ -186,6 +197,13 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
                 <div className="space-y-1">
                   <ModeBadge mode={m.mode} engine={m.engine} />
                   {m.note && <p className="text-[11px] leading-relaxed text-muted-foreground">{m.note}</p>}
+                  {m.browserExplanation && (
+                    <div className="mt-2 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3">
+                      <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-cyan-300"><Cpu className="size-3.5" /> Qwen — شرح تعليمي توليدي على جهازك</p>
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{m.browserExplanation}</p>
+                      <p className="mt-2 text-[11px] text-muted-foreground">قد يخطئ النموذج. إرشادات درعك المحلية أعلاه هي المرجع للحالات الأمنية.</p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -216,7 +234,27 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
         </div>
       )}
 
-      {consent === false && (
+      <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-extrabold text-cyan-300"><Cpu className="size-4" /> Qwen 2.5 — نموذج مجاني على جهازك</p>
+          {qwen.enabled ? (
+            <Button type="button" size="sm" variant="outline" onClick={qwen.stop} disabled={loading}>إيقاف النموذج</Button>
+          ) : (
+            <Button type="button" size="sm" variant="outline" onClick={() => void qwen.start()} disabled={loading}>تشغيل وتنزيل النموذج</Button>
+          )}
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">اختياري، يتطلب WebGPU وذاكرة رسومية مناسبة. التنزيل الأول كبير (قد يتجاوز 1 جيجابايت) ويستخدم الإنترنت؛ لا يبدأ إلا باختيارك. يولّد شرحاً للأسئلة التعليمية العامة فقط، ولا تُرسل له نصوص الحوادث الشخصية أو بيانات المحادثة.</p>
+        {qwen.status === "loading" && (
+          <div role="status" className="space-y-1">
+            <p className="text-xs font-bold text-cyan-200">تحميل النموذج: {Math.round(qwen.progress * 100)}٪ — يمكنك استخدام المساعد المحلي الآن.</p>
+            <progress className="w-full h-2" max={1} value={qwen.progress} aria-label="تحميل نموذج Qwen" />
+          </div>
+        )}
+        {qwen.status === "ready" && <p role="status" className="text-xs font-bold text-emerald-300">جاهز — جرّب: «ما هو التحقق بخطوتين؟» أو «كيف أحمي حسابي؟» ثم «هات مثال».</p>}
+        {qwen.status === "error" && <p role="status" className="text-xs font-bold text-amber-200">{qwen.error} سيستمر المساعد المحلي دون انقطاع.</p>}
+      </div>
+
+      {!qwen.enabled && consent === false && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/5 px-3.5 py-3">
           <p className="text-[11px] font-bold leading-relaxed text-amber-200">
             وضع الخصوصية المحلي مفعّل — محادثتك لا تُرسل لأي خدمة خارجية، والتحليل السياقي من قواعد درعك المحلية.
@@ -227,7 +265,7 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
           </Button>
         </div>
       )}
-      {consent === true && (
+      {!qwen.enabled && consent === true && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-2.5">
           <p className="text-[11px] font-bold leading-relaxed text-emerald-200/90">
             موافقتك تسمح بإرسال سؤال تعليمي عام ثابت فقط إلى النموذج الخارجي إن كان متاحاً. لا تُرسل نصوص محادثتك أو بلاغاتك عبر هذا المساعد؛ الحالات الشخصية محلية.
