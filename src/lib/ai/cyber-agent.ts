@@ -61,6 +61,8 @@ export interface AgentOutcome {
   recommendedActions: string[];
   urgency: "routine" | "elevated" | "urgent";
   nextQuestion: string | null;
+  /** Natural turn reply separate from the durable incident assessment. */
+  dialogueReply?: string;
   dataSources: string[];
   asOf: string;
   limitations: string[];
@@ -228,8 +230,14 @@ function reportSignals(conversation: Array<{ role: "user" | "agent"; content: st
   let general = false;
   let classificationText = "";
   let previous = "";
+  let keepQuestion = false;
   for (const message of conversation) {
-    if (message.role === "agent") { previous = message.content; continue; }
+    if (message.role === "agent") {
+      if (!keepQuestion || message.content.includes(TARGET_QUESTION)) previous = message.content;
+      keepQuestion = false;
+      continue;
+    }
+    if (dialogueTurn(message.content)) { keepQuestion = true; continue; }
     const text = normalizeRecoveryText(message.content);
     // لا نقرأ ردود الوكيل كوقائع؛ نستخدم سؤال نوع الهدف فقط لتفسير الجواب.
     if (general && previous.includes(TARGET_QUESTION) && !NON_REPORT.test(text)) {
@@ -322,6 +330,34 @@ const DISCLOSURE_QUESTION = "هل شاركت رمز التحقق أو كلمة �
 const ACCESS_QUESTION = "هل ما زلت تستطيع الدخول إلى الحساب من جهاز موثوق؟";
 const SERVICE_QUESTION = "ما اسم المنصة التي فقدت الوصول إليها؟ لا تكتب اسم المستخدم أو رقم الهاتف أو أي رمز سري.";
 const SESSIONS_QUESTION = "هل راجعت الجلسات النشطة ووسائل الاسترداد وأزلت ما لا تعرفه؟";
+const RECOVERY_CHANNEL_QUESTION = "هل ما زال بإمكانك الوصول إلى البريد أو رقم الهاتف المرتبط بالحساب؟ لا ترسل البريد أو الرقم نفسه.";
+const RECOVERY_QUESTIONS = [DISCLOSURE_QUESTION, ACCESS_QUESTION, SERVICE_QUESTION, SESSIONS_QUESTION, RECOVERY_CHANNEL_QUESTION];
+
+/** Only whole, short social/control turns match. Never suppress a message containing incident facts. */
+function dialogueTurn(content: string): "ack" | "thanks" | "greeting" | "next" | null {
+  const t = normalizeRecoveryText(content).replace(/[.!؟?،؛,]+/gu, " ").replace(/\s+/gu, " ").trim();
+  if (/^(?:طيب|تمام|اوكي|اوك|حسنا|حاضر|ماشي|مفهوم|زين|حلو|ok|okay|alright|got it)(?:\s+(?:طيب|تمام|حاضر|شكرا|thank you))?$/iu.test(t)) return "ack";
+  if (/^(?:شكرا|شكرا لك|تسلم|يعطيك العافية|الله يعطيك العافية|thanks|thank you)$/iu.test(t)) return "thanks";
+  if (/^(?:السلام عليكم|السلام عليكم ورحمة الله|مرحبا|اهلا|اهلا وسهلا|هلا|هلا والله|hello|hi|hey)$/iu.test(t)) return "greeting";
+  if (/^(?:وبعدين|بعدين|ايش بعد|ماذا بعد|ايش اسوي الان|ايش اعمل الان|وش اسوي الحين|كيف|كيف يعني|وضح|وضح لي|اشرح لي|كمل|next|what next|what now)$/iu.test(t)) return "next";
+  return null;
+}
+function namedPlatform(content: string): string | null {
+  const t = normalizeRecoveryText(content).replace(/[.!؟?،؛,]+/gu, " ").replace(/\s+/gu, " ").trim();
+  // Explicit names only; vague acknowledgments and arbitrary text are not platform names.
+  const choices: Array<[RegExp, string]> = [
+    [/^(?:واتساب|واتس اب|واتس|whatsapp)$/iu, "واتساب"],
+    [/^(?:انستقرام|انستغرام|انستا|instagram)$/iu, "إنستغرام"],
+    [/^(?:فيسبوك|فيس بوك|فيس|facebook)$/iu, "فيسبوك"],
+    [/^(?:تلغرام|تليغرام|تليجرام|تلجرام|telegram)$/iu, "تيليغرام"],
+    [/^(?:سناب|سناب شات|snapchat)$/iu, "سناب شات"],
+    [/^(?:تيك توك|تيكتوك|tiktok)$/iu, "تيك توك"],
+    [/^(?:جيميل|gmail|google|جوجل|غوغل)$/iu, "Google"],
+    [/^(?:اكس|تويتر|twitter|x)$/iu, "X"],
+    [/^(?:مايكروسوفت|اوتلوك|outlook|microsoft|hotmail|هوتميل)$/iu, "Microsoft"],
+  ];
+  return choices.find(([re]) => re.test(t))?.[1] ?? null;
+}
 
 const RECOVERY_ACTIONS = [
   "ابدأ استرداد حسابك من تطبيق المنصة أو مركز المساعدة الرسمي باستخدام خيار الحساب المخترق أو تعذر تسجيل الدخول؛ لا تستخدم روابط الرسالة المشبوهة.",
@@ -355,13 +391,17 @@ function recoveryContext(
   let disclosureAnswered = false;
   let access: "unknown" | "lost" | "available" = "unknown";
   let sessionsReviewed = false;
-  let platformAnswered = false;
+  let platform: string | null = null;
+  let recoveryChannel: "unknown" | "available" | "unavailable" = "unknown";
   let previousQuestion = "";
+  let keepQuestion = false;
   for (const m of conversation) {
     if (m.role === "agent") {
-      previousQuestion = m.content;
+      if (!keepQuestion || RECOVERY_QUESTIONS.some(q => m.content.includes(q))) previousQuestion = m.content;
+      keepQuestion = false;
       continue;
     }
+    if (dialogueTurn(m.content)) { keepQuestion = true; continue; }
     const t = normalizeRecoveryText(m.content);
     const yes = /^(?:نعم|ايوه|ايوا|ايوة|اجل|اي|yes|yeah|yep|صح)(?=$|[\s،,.!؟])/iu.test(t);
     const no = /^(?:لا|كلا|no|nope)(?=$|[\s،,.!؟])/iu.test(t);
@@ -385,14 +425,23 @@ function recoveryContext(
       if (yes) access = "available";
       else if (no) access = "lost";
     }
-    if (previousQuestion.includes(SERVICE_QUESTION) && t.length > 1 && !yes && !no) platformAnswered = true;
+    if (previousQuestion.includes(SERVICE_QUESTION)) {
+      const name = namedPlatform(m.content);
+      if (name) { platform = name; recoveryChannel = "unknown"; }
+    }
+    if (previousQuestion.includes(RECOVERY_CHANNEL_QUESTION)) {
+      if (yes) recoveryChannel = "available";
+      else if (no) recoveryChannel = "unavailable";
+    }
     if (previousQuestion.includes(SESSIONS_QUESTION) && yes) sessionsReviewed = true;
     previousQuestion = "";
   }
   if (access === "lost") return {
     actions: RECOVERY_ACTIONS,
-    question: platformAnswered ? null : SERVICE_QUESTION,
+    question: !platform ? SERVICE_QUESTION : recoveryChannel === "unknown" ? RECOVERY_CHANNEL_QUESTION : null,
     urgent: true,
+    platform,
+    recoveryChannel,
     fact: "ذكرت أنك فقدت الوصول إلى الحساب؛ السبب لم يُتحقق منه.",
   };
   if (shared || type === "account-compromise") return {
@@ -445,7 +494,10 @@ export async function analyzeCyberCase(
 ): Promise<AgentOutcome> {
   const consent = opts?.consent === true;
   const userText = conversation.filter((m) => m.role === "user").map((m) => m.content).join("\n\n");
-  const userTurns = conversation.filter((m) => m.role === "user").length;
+  // Conversational filler must not consume the substantive follow-up budget.
+  const userTurns = conversation.filter(m => m.role === "user" && !dialogueTurn(m.content)).length;
+  const latest = conversation.at(-1)?.role === "user" ? conversation.at(-1)!.content : "";
+  const turn = dialogueTurn(latest);
   const credentials = credentialSignals(userText);
   const reports = reportSignals(conversation);
   const local = classifyLocal(reports.classificationText, credentials, reports.matched);
@@ -485,6 +537,45 @@ export async function analyzeCyberCase(
     limitations: [...BASE_LIMITATIONS],
     consentState: consent,
   };
+
+  // Acknowledgment is not evidence of recovery or an answer to a factual question.
+  // Respond to the latest turn without reprinting the full incident assessment.
+  if (turn) {
+    const priorUser = conversation.slice(0, -1).filter(m => m.role === "user").at(-1);
+    const repeated = priorUser && dialogueTurn(priorUser.content) === turn;
+    const pending = outcome.nextQuestion;
+    let reply: string;
+    if (turn === "greeting") {
+      reply = userTurns === 0 ? "أهلاً بك في درعك. كيف أقدر أساعدك؟ صف ما حدث دون إرسال كلمات مرور أو رموز تحقق."
+        : "أهلاً بك مجدداً. نقدر نكمل الحالة السابقة؛ قل لي ماذا حدث منذ آخر خطوة.";
+    } else if (turn === "thanks") {
+      reply = outcome.urgency !== "routine" ? "العفو. إذا ما زالت المشكلة قائمة، نقدر نتابع خطوة بخطوة. لا تشارك أي رموز تحقق أو كلمات مرور."
+        : "العفو، أنا هنا إذا احتجت مساعدة أمنية أخرى.";
+    } else if (turn === "next") {
+      reply = pending ? "خلينا نحدد الخطوة المناسبة أولاً. " + pending
+        : outcome.urgency !== "routine" ? "قل لي أي خطوة واجهت فيها صعوبة، أو هل تغير وضع الحساب أو الجهاز؟ سأوضح الخطوة التالية دون طلب بيانات سرية."
+        : "ما الخطوة التي تريد شرحها؟ قل لي ما الذي تريد حمايته أو ما الذي لاحظته.";
+    } else {
+      reply = pending && !repeated && userTurns > 0 ? "تمام. عشان نكمل بدون افتراض: " + pending
+        : outcome.urgency !== "routine" ? "خذ وقتك. لما تكون جاهز، قل لي نتيجة الخطوة أو جاوب عن السؤال السابق؛ لا ترسل بيانات سرية."
+        : "تمام. هل عندك سؤال أمني آخر أو تحتاج توضيح خطوة؟";
+    }
+    if (opts?.recordMetrics !== false) recordAiCall("agent", { mode: "local" });
+    return { ...outcome, privacyLocal: true, dialogueReply: reply,
+      inferences: inferences.filter(x => !x.startsWith("أنت وافقت")) };
+  }
+
+  // For a platform answer or recovery-channel answer, advance the chat rather
+  // than reciting the same generic two actions.
+  if (recovery?.platform && (namedPlatform(latest) === recovery.platform || recovery.recoveryChannel !== "unknown")) {
+    const name = recovery.platform;
+    const reply = recovery.recoveryChannel === "available"
+      ? `جيد، استخدم وسيلة الاسترداد التي تملكها من التطبيق أو مركز مساعدة ${name} الرسمي فقط. إذا أرسلت المنصة رمزاً، أدخله هناك فقط. أخبرني إذا استعدت الدخول أو واجهت رسالة خطأ دون إرسال الرمز.`
+      : recovery.recoveryChannel === "unavailable"
+        ? `إذا فقدت وسائل الاسترداد أيضاً، استخدم مسار استرداد الحساب المخترق لدى دعم ${name} الرسمي من جهاز موثوق. لا تدفع لأي وسيط، ولا ترسل مستندات أو رموزاً هنا. أخبرني بما يعرضه المسار الرسمي دون بيانات خاصة.`
+        : `فهمت، الحساب على ${name}. افتح التطبيق أو مركز المساعدة الرسمي واختر مسار استرداد الحساب. ${RECOVERY_CHANNEL_QUESTION}`;
+    outcome.dialogueReply = reply;
+  }
 
   if (!consent) {
     if (opts?.recordMetrics !== false) {
