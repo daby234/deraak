@@ -4,6 +4,7 @@ on:
     branches:
       - ghost-hybrid-lab-v1
       - ghost-conversation-fix
+      - ghost-public-dialogue-v2
       - main
   pull_request:
     branches:
