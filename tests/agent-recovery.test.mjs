@@ -332,3 +332,58 @@ test("recovery channel answers advance the conversation without claiming recover
   assert.equal(answer.urgency, "urgent");
   assert.match(answer.observedFacts.join(" "), /فقدت الوصول/);
 });
+
+const publicSource = readFileSync(new URL("../src/lib/ai/public-dialogue.ts", import.meta.url), "utf8");
+const publicOutput = ts.transpileModule(publicSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+const publicModule = { exports: {} };
+new Function("require", "module", "exports", publicOutput)(id => {
+  assert.equal(id, "@/lib/ai/cyber-agent");
+  return { analyzeCyberCase };
+}, publicModule, publicModule.exports);
+const { publicDialogue } = publicModule.exports;
+const assistant = content => ({ role: "assistant", content });
+test("public assistant handles greeting and unclear topics without inventing an incident", async () => {
+  const hi = await publicDialogue([user("السلام عليكم")]);
+  assert.match(hi.reply, /أهلاً/);
+  assert.equal(hi.educationalPrompt, undefined);
+  const unclear = await publicDialogue([user("عندي سؤال")]);
+  assert.match(unclear.reply, /هل سؤالك/);
+  assert.doesNotMatch(unclear.reply, /لا تدفع/);
+});
+test("public assistant preserves OTP and lost-access context without external requests", async () => {
+  const before = providerCalls;
+  const initial = await publicDialogue([user(first)]);
+  assert.match(initial.reply, /لا تشارك/);
+  const history = [user(first), assistant(initial.reply), user("نعم، أعطيته رمز التحقق وبعدها خرج حسابي من جهازي")];
+  const lost = await publicDialogue(history);
+  assert.match(lost.reply, /استرداد حسابك/);
+  assert.match(lost.reply, /ما اسم المنصة/);
+  const ack = await publicDialogue([...history, assistant(lost.reply), user("طيب")]);
+  assert.doesNotMatch(ack.reply, /ابدأ استرداد حسابك/);
+  assert.match(ack.reply, /ما اسم المنصة/);
+  assert.equal(lost.educationalPrompt, undefined);
+  assert.equal(ack.educationalPrompt, undefined);
+  assert.equal(providerCalls, before);
+});
+test("public educational enrichment is a fixed generic prompt, not user text", async () => {
+  const a = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟")]);
+  assert.match(a.reply, /كلمة مرور/);
+  assert.ok(a.educationalPrompt);
+  assert.doesNotMatch(a.educationalPrompt, /حسابي/);
+  const incident = await publicDialogue([user("حسابي انسرق ايش اعمل"), assistant("هل تستطيع الدخول؟"), user("كيف أحمي حسابي من الاختراق؟")]);
+  assert.equal(incident.educationalPrompt, undefined);
+  const b = await publicDialogue([user("كيف احمي حسابي من الاختراق؟ بيانات سرية لا ترسل هذه الجملة")]);
+  assert.equal(b.educationalPrompt, a.educationalPrompt);
+  assert.doesNotMatch(b.educationalPrompt, /بيانات سرية/);
+});
+test("public assistant prioritizes physical threats and never sends the incident for enrichment", async () => {
+  const out = await publicDialogue([user("واحد يهددني بالقتل وبنشر صوري")]);
+  assert.match(out.reply, /مكان آمن/);
+  assert.match(out.reply, /الجهات الأمنية/);
+  assert.equal(out.educationalPrompt, undefined);
+});
+test("public assistant provides reporting instructions without claiming action taken", async () => {
+  const out = await publicDialogue([user("كيف اقدم بلاغ ابتزاز")]);
+  assert.match(out.reply, /قسم مكافحة الابتزاز/);
+  assert.equal(out.educationalPrompt, undefined);
+});
