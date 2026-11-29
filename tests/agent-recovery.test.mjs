@@ -393,13 +393,31 @@ test("browser enrichment accepts educational followups but does not expose actua
   assert.ok(first.browserPrompt);
   const follow = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟"), assistant(first.reply), user("هات مثال")]);
   assert.match(follow.browserPrompt, /مثالاً تعليمياً/);
-  assert.equal(follow.reply, first.reply);
+  assert.notEqual(follow.reply, first.reply);
+  assert.match(follow.reply, /مثال/);
+  const summary = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟"), assistant(first.reply), user("اختصر")]);
+  assert.ok(summary.reply.length < first.reply.length);
+  assert.match(summary.browserPrompt, /لخّص/);
   const raw = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟ secret-123-example")]);
   assert.equal(raw.browserPrompt, first.browserPrompt);
   const emergency = await publicDialogue([user("حسابي انسرق ايش اعمل"), assistant("هل تستطيع الدخول؟"), user("هات مثال")]);
   assert.equal(emergency.browserPrompt, undefined);
   const physical = await publicDialogue([user("واحد يهددني بالقتل"), assistant("هل أنت آمن؟"), user("كيف أحمي حسابي من الاختراق؟")]);
   assert.equal(physical.browserPrompt, undefined);
+});
+test("neutral greetings and acknowledgements do not block safe browser education", async () => {
+  const greeting = [user("السلام عليكم"), assistant("أهلاً")];
+  const first = await publicDialogue([...greeting, user("ما هو التحقق بخطوتين؟")]);
+  assert.ok(first.browserPrompt);
+  assert.equal(first.educationalPrompt, undefined);
+  const follow = await publicDialogue([...greeting, user("ما هو التحقق بخطوتين؟"), assistant(first.reply), user("تمام"), assistant("أهلاً"), user("هات مثال")]);
+  assert.match(follow.reply, /مثال/);
+  assert.match(follow.browserPrompt, /مثالاً تعليمياً/);
+  assert.notEqual(follow.reply, first.reply);
+  const unclear = await publicDialogue([user("عندي سؤال خاص"), assistant("تفضل"), user("ما هو التحقق بخطوتين؟")]);
+  assert.equal(unclear.browserPrompt, undefined);
+  const incident = await publicDialogue([user("حسابي انسرق ايش اعمل"), assistant("هل تستطيع الدخول؟"), user("تمام"), assistant("ما اسم المنصة؟"), user("ما هو التحقق بخطوتين؟")]);
+  assert.equal(incident.browserPrompt, undefined);
 });
 test("browser education output is optional and filters empty, unsafe or non-Arabic content", () => {
   const source = readFileSync(new URL("../src/lib/ai/browser-education.ts", import.meta.url), "utf8");
