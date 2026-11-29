@@ -5,6 +5,7 @@
  * This is not a generative model, and must not be labeled as one.
  */
 import { analyzeCyberCase } from "@/lib/ai/cyber-agent";
+import { victimReply } from "@/lib/ai/victim-dialogue.mjs";
 
 export type PublicMessage = { role: "user" | "assistant"; content: string };
 export type PublicDialogue = { reply: string; educationalPrompt?: string; browserPrompt?: string };
@@ -76,6 +77,8 @@ export async function publicDialogue(history: PublicMessage[]): Promise<PublicDi
   const last = history.at(-1);
   if (!last || last.role !== "user") return { reply: "اكتب سؤالك أولاً، دون إرسال أي بيانات سرية." };
   const t = normalize(last.content);
+  const victim = victimReply(history);
+  if (victim) return { reply: victim };
   if (PHYSICAL.test(t)) return { reply: "إذا كان التهديد بالأذى الجسدي حقيقياً أو وشيكاً، انتقل إلى مكان آمن واطلب مساعدة الجهات الأمنية المحلية وشخص تثق به فوراً. لا تواجه المُهدّد. احتفظ بأدلة الرسائل عندما يكون ذلك آمناً. هل أنت في مكان آمن الآن؟" };
   if (IDENTITY.test(t)) return { reply: "أنا مساعد درعك للأمن الرقمي. أساعدك في فهم التهديدات وتأمين الحسابات والأجهزة وتحديد خطوات الحماية. أعمل هنا بالقواعد المحلية ما لم يُستخدم نموذج خارجي فعلياً، ولا أستطيع التحقق من اختراق أو تنفيذ إجراء نيابة عنك." };
   if (NEW_TOPIC.test(t)) return { reply: "أكيد. اضغط «محادثة جديدة» لمسح السياق السابق، ثم اكتب سؤالك الجديد." };

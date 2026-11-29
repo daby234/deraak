@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       engine: "local",
       consentLocal: true,
       ...(parsed.data.browserModel && local.browserPrompt ? { browserPrompt: local.browserPrompt } : {}),
-      note: "رد سياقي من قواعد درعك المحلية — لم يُرسل نص محادثتك إلى نموذج خارجي. ليس نموذجاً لغوياً توليدياً.",
+      note: "إرشاد سياقي من محرك درعك — لم تُرسل محادثتك إلى نموذج خارجي؛ الرد من قواعد وليس نموذجاً لغوياً توليدياً.",
     });
   }
 

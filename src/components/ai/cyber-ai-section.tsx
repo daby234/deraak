@@ -131,7 +131,7 @@ export function CyberAiSection() {
       </details>
       <details className="d27-extras mb-6">
         <summary className="d27-ai-summary"><Settings size={17} aria-hidden/> إعدادات محرك المساعد</summary>
-        <div className="pt-3"><EngineSelector value={engine} onChange={chooseEngine}/><p className="mt-2 text-xs leading-relaxed text-muted-foreground">محرك درعك هو الافتراضي. Qwen اختياري داخل المحادثة، وOpenAI لا يُستخدم إلا عند اختياره والموافقة على المعالجة الخارجية وتوفر المفتاح.</p></div>
+        <div className="pt-3"><EngineSelector value={engine} onChange={chooseEngine}/><p className="mt-2 text-xs leading-relaxed text-muted-foreground">محرك درعك السياقي هو الافتراضي ويعمل دون تنزيل ملفات. OpenAI اختياري لإثراء الأسئلة التعليمية العامة فقط بعد الموافقة وتوفر المفتاح؛ محادثات الحالات الخاصة لا تُرسل إليه.</p></div>
       </details>
     </section>
   );

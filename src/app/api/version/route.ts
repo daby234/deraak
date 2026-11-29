@@ -30,9 +30,9 @@ export async function GET(req: Request) {
   return NextResponse.json(
     {
       app: "deraak",
-      version: APP_VERSION_NUM, // v3.7.1 — من المصدر الواحد
+      version: APP_VERSION_NUM, // v3.7.2 — من المصدر الواحد
       buildTime: "2026-11-29T19:52:00Z",
-      changelog: "v3.7.1 — مساعد درعك الذكي هو المسار الأساسي لمساندة ضحايا الابتزاز والتهديد. توحيد مداخل الخدمات، والبلاغات والأدلة والمتابعة في الرئيسية، والأدوات المساندة في مكان واحد.",
+      changelog: "v3.7.2 — تحسين محادثات مساعد درعك في سياق الابتزاز والتهديد، ودعم المتابعة واللهجات الشائعة، وإزالة طلب تنزيل النموذج من المحادثة.",
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );
