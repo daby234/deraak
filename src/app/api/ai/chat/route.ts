@@ -4,6 +4,8 @@ import { checkAiRateShared, type AiRateKind } from "@/lib/ai/rate-limit";
 import { ASSISTANT_SYSTEM } from "@/lib/ai/prompts";
 import { chatTextE, sanitizeText } from "@/lib/ai/zai";
 import { publicDialogue } from "@/lib/ai/public-dialogue";
+import { victimReply } from "@/lib/ai/victim-dialogue.mjs";
+import { privateChat } from "@/lib/ai/private-chat.mjs";
 import { getIP } from "@/lib/auth/ip";
 import { recordAiCall, recordAiReject } from "@/lib/ai/metrics";
 
@@ -69,6 +71,17 @@ export async function POST(request: Request) {
     .filter((m) => m.content.length > 0);
   if (history.at(-1)?.role !== "user") return bad("اكتب سؤالك أولاً");
 
+  // Immediate victim triage precedes optional generation; only an operator-enabled private service is used.
+  const triage = victimReply(history);
+  const privateEnabled = process.env.DERAAK_PRIVATE_LLM_ENABLED === "1";
+  const privateRequested = !triage && !rate.degraded && parsed.data.engine === "auto" && !parsed.data.browserModel;
+  if (privateRequested && privateEnabled) {
+    const generated = await privateChat(history, true, fetch, AbortSignal.timeout(25000));
+    if (generated) {
+      recordAiCall("chat", { mode: "ai" });
+      return NextResponse.json({ reply: generated, mode: "ai", engine: "deraak-private", consentLocal: true, note: "تم توليد الرد بنموذج لغوي على خادم درعك الخاص. قد يخطئ النموذج." });
+    }
+  }
   const local = await publicDialogue(history);
   // Browser mode never invokes an external model. Only a fixed educational
   // prompt may be returned for optional generation on the user's own device.
@@ -83,7 +96,7 @@ export async function POST(request: Request) {
       engine: "local",
       consentLocal: true,
       ...(parsed.data.browserModel && local.browserPrompt ? { browserPrompt: local.browserPrompt } : {}),
-      note: "إرشاد سياقي من محرك درعك — لم تُرسل محادثتك إلى نموذج خارجي؛ الرد من قواعد وليس نموذجاً لغوياً توليدياً.",
+      note: privateRequested && !privateEnabled ? "النموذج التوليدي العام غير مفعّل على الخادم؛ هذا رد محدود من قواعد درعك." : privateRequested && privateEnabled ? "تعذر الحصول على رد توليدي حالياً؛ هذا إرشاد احتياطي من قواعد درعك." : "إرشاد سياقي من قواعد درعك؛ لم تُرسل محادثتك إلى مزود خارجي.",
     });
   }
 

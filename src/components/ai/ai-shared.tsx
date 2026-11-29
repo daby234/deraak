@@ -9,7 +9,7 @@ import { AlertTriangle, BadgeCheck, FlaskConical, ShieldCheck } from "lucide-rea
 import { cn } from "@/lib/utils";
 
 export type AiMode = "ai" | "local";
-export type EngineUsedUI = "zai" | "openai" | "local" | null | undefined;
+export type EngineUsedUI = "zai" | "openai" | "local" | "deraak-private" | null | undefined;
 
 /** شارة وضع التشغيل — تصرح بأمانة بمصدر النتيجة والمحرك الذي أجاب فعلاً */
 export function ModeBadge({ mode, engine, className }: { mode: AiMode | undefined; engine?: EngineUsedUI; className?: string }) {
@@ -19,7 +19,7 @@ export function ModeBadge({ mode, engine, className }: { mode: AiMode | undefine
     return (
       <span className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold", isOpenai ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300" : "border-primary/40 bg-primary/10 text-amber-300", className)}>
         <BadgeCheck className="size-3.5" aria-hidden />
-        {isOpenai ? "تحليل بنموذج OpenAI GPT حقيقي" : "تحليل بنموذج ذكاء اصطناعي حقيقي"}
+        {engine === "deraak-private" ? "DERAAK AI — نموذج توليدي خاص" : isOpenai ? "تحليل بنموذج OpenAI GPT حقيقي" : "تحليل بنموذج ذكاء اصطناعي حقيقي"}
       </span>
     );
   }

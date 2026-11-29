@@ -34,7 +34,7 @@ const SUGGESTIONS = [
 const WELCOME: ChatMessage = {
   role: "assistant",
   mode: "local",
-  content: "أهلاً بك، أنا مساعد درعك. كيف أقدر أساعدك اليوم؟ احكِ لي ما حدث بلغتك العادية، وسنرتب الخطوات حسب حالتك. لا ترسل صوراً خاصة أو بيانات حساسة.",
+  content: "أهلاً بك، أنا مساعد درعك. كيف أقدر أساعدك اليوم؟ اكتب سؤالك أو احكِ لي ما حدث بلغتك العادية. لا ترسل صوراً خاصة أو بيانات حساسة.",
 };
 
 export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
@@ -128,7 +128,7 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="flex items-center gap-2 text-sm font-extrabold text-foreground">
             <Bot className="size-4 text-cyan-300" aria-hidden />
-            المساعد الذكي — إرشاد فوري بالعربية
+            المساعد الذكي — محادثة وإرشاد بالعربية
           </p>
           <Button type="button" size="sm" variant="outline" onClick={reset} disabled={loading} className="gap-1.5 text-xs font-bold">
             <RotateCcw className="size-3.5" aria-hidden />
@@ -136,7 +136,7 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
           </Button>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-          المحادثة تُعالج لحظياً ولا تُخزَّن على الخادم — ولا تُطلب منك أي بيانات تعريفية. المساعد للإرشاد العام:
+          المحادثة تُعالج لحظياً ولا تُخزَّن على الخادم — ولا تُطلب منك أي بيانات تعريفية. المساعد للمحادثة والمساندة:
           لا ترسل صوراً حساسة أو رموز تحقق في المحادثة مهما كان السبب. يتذكر المساعد بداية الحوار والرسائل الأخيرة فقط؛ ابدأ محادثة جديدة عند تغير الحالة.
         </p>
       </div>

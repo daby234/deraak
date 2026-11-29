@@ -131,7 +131,7 @@ export function CyberAiSection() {
       </details>
       <details className="d27-extras mb-6">
         <summary className="d27-ai-summary"><Settings size={17} aria-hidden/> إعدادات محرك المساعد</summary>
-        <div className="pt-3"><EngineSelector value={engine} onChange={chooseEngine}/><p className="mt-2 text-xs leading-relaxed text-muted-foreground">محرك درعك السياقي هو الافتراضي ويعمل دون تنزيل ملفات. OpenAI اختياري لإثراء الأسئلة التعليمية العامة فقط بعد الموافقة وتوفر المفتاح؛ محادثات الحالات الخاصة لا تُرسل إليه.</p></div>
+        <div className="pt-3"><EngineSelector value={engine} onChange={chooseEngine}/><p className="mt-2 text-xs leading-relaxed text-muted-foreground">مساعد درعك يعمل دون تنزيل ملفات على جهازك. يستخدم النموذج التوليدي الخاص عند تفعيله على الخادم، مع إرشاد سياقي للحالات الحساسة والاحتياط. OpenAI اختياري للأسئلة التعليمية العامة الثابتة فقط بعد الموافقة وتوفر المفتاح.</p></div>
       </details>
     </section>
   );
