@@ -77,6 +77,15 @@ export function CyberAiSection() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  useEffect(() => {
+    function selectTab(event: Event) {
+      const tab = (event as CustomEvent<{tab?:CyberAiTab}>).detail?.tab;
+      if(tab && Object.prototype.hasOwnProperty.call(TAB_LABELS,tab)) setTab(tab);
+    }
+    window.addEventListener("deraak:ai-tab",selectTab);
+    return ()=>window.removeEventListener("deraak:ai-tab",selectTab);
+  }, []);
+
   function chooseEngine(v: EngineChoice) {
     setEngine(v);
     try {
@@ -102,10 +111,10 @@ export function CyberAiSection() {
             </span>
             <div>
               <h2 id="ai-title" className="text-2xl font-black text-foreground sm:text-3xl">
-                GHOST AI — الذكاء الاصطناعي للحماية الرقمية
+                DERAAK AI — الذكاء الاصطناعي للحماية الرقمية
               </h2>
               <p className="mt-1 font-mono text-sm font-semibold text-slate-300" dir="ltr">
-                GHOST AI — Intelligent Digital Protection
+                DERAAK AI — Intelligent Digital Protection
               </p>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
                 مسارَان واضحان: <span className="font-bold text-foreground">حماية المستخدم والابتزاز</span> — مساعد عربي خبير،

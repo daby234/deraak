@@ -16,12 +16,11 @@
  *   القفل المزدوج كما هو.
  */
 
-import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useMemo, useState } from "react";
 import {
   BadgeCheck,
   BookOpen,
-  BrainCircuit,
+  ShieldCheck,
   ChevronLeft,
   ClipboardList,
   Crosshair,
@@ -63,14 +62,11 @@ import { MySavedReports } from "@/components/reports/mine-panels";
 const MORE_VIEWS: ViewId[] = [
   "tools",
   "tips",
-  "settings",
   "reports",
-  "check",
   "advanced",
   "social-verify",
   "accounts",
   "ai",
-  "stats",
   "vault",
   "help",
 ];
@@ -99,11 +95,11 @@ const BAR_ITEMS: Array<{
   key: string;
   label: string;
   icon: LucideIcon;
-  kind: "home" | "check" | "ai" | "system" | "settings";
+  kind: "home" | "check" | "threats" | "system" | "settings";
 }> = [
   { key: "home", label: "الرئيسية", icon: Home, kind: "home" },
   { key: "check", label: "الفحص", icon: Crosshair, kind: "check" },
-  { key: "ai", label: "GHOST AI", icon: BrainCircuit, kind: "ai" },
+  { key: "threats", label: "التهديدات", icon: ShieldCheck, kind: "threats" },
   { key: "system", label: "النظام", icon: TerminalSquare, kind: "system" },
   { key: "settings", label: "الإعدادات", icon: Settings, kind: "settings" },
 ];
@@ -174,12 +170,13 @@ export function BottomNav() {
   const [mineOpen, setMineOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const online = useOnline();
+  useEffect(() => { const open = () => setMoreOpen(true); window.addEventListener("deraak:system-menu", open); return () => window.removeEventListener("deraak:system-menu", open); }, []);
 
   const extras = useMemo(() => EXTRA_VIEWS.map((v) => navItemForView(v)), []);
 
   const isHome = activeView === "dashboard";
   const isCheck = activeView === "check";
-  const isAi = activeView === "ai";
+  const isThreats = activeView === "stats";
   const isSettings = activeView === "settings";
   const isSystem = MORE_VIEWS.includes(activeView);
 
@@ -225,8 +222,8 @@ export function BottomNav() {
         return navigate("dashboard");
       case "check":
         return navigate("check");
-      case "ai":
-        return navigate("ai");
+      case "threats":
+        return navigate("stats");
       case "system":
         return setMoreOpen(true);
       case "settings":
@@ -236,81 +233,13 @@ export function BottomNav() {
 
   return (
     <>
-      <nav
-        aria-label="التنقل الرئيسي السفلي"
-        className="bottom-nav-enter fixed inset-x-0 bottom-0 z-40"
-      >
-        <div className="mx-auto w-full max-w-xl rounded-t-3xl border-x border-t border-border bg-[#050c1c]/96 shadow-[0_-14px_50px_-18px_rgb(0_0_0/88%)] backdrop-blur-xl">
-          <div className="flex items-end px-1.5 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.625rem)]">
-            {BAR_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active =
-                (item.kind === "home" && isHome) ||
-                (item.kind === "check" && isCheck) ||
-                (item.kind === "ai" && isAi) ||
-                (item.kind === "system" && isSystem) ||
-                (item.kind === "settings" && isSettings);
-
-              if (item.kind === "ai") {
-                /* الزر المركزي المرتفع — دائري أبيض تكتيكي لدخول GHOST AI */
-                return (
-                  <div key={item.key} className="relative flex min-w-0 flex-1 justify-center">
-                    <button
-                      type="button"
-                      onClick={() => barAction("ai")}
-                      aria-current={active ? "page" : undefined}
-                      aria-label="GHOST AI — الذكاء الاصطناعي للحماية"
-                      className="group relative flex size-15 translate-y-[-1.05rem] flex-col items-center justify-center gap-0 rounded-full bg-gradient-to-b from-white via-[#dbe6f8] to-[#b9c8e0] text-[#050C1C] shadow-[0_12px_32px_-8px_rgb(154_172_199/60%),inset_0_1px_0_rgb(255_255_255/60%)] ring-2 ring-white/55 outline-none transition-all duration-300 hover:translate-y-[-1.15rem] hover:shadow-[0_16px_38px_-8px_rgb(154_172_199/75%)] focus-visible:ring-4 focus-visible:ring-white/60 active:scale-95"
-                    >
-                      <BrainCircuit className="size-6" aria-hidden />
-                      <span className="text-[9px] font-black leading-tight">GHOST AI</span>
-                      <span
-                        aria-hidden
-                        className="absolute inset-x-3 -bottom-1 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent"
-                      />
-                    </button>
-                  </div>
-                );
-              }
-
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => barAction(item.kind)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "relative flex min-h-[60px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 transition-colors duration-300 outline-none focus-visible:ring-2 focus-visible:ring-white/40",
-                    active ? "text-foreground" : "text-muted-foreground/75 hover:text-foreground"
-                  )}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="bottom-nav-indicator"
-                      transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                      aria-hidden
-                      className="absolute inset-x-4 top-1 h-[3px] rounded-full bg-white shadow-[0_0_14px_2px_rgb(244_247_255/45%)]"
-                    />
-                  )}
-                  <Icon
-                    aria-hidden
-                    className={cn(
-                      "size-[22px] transition-colors duration-300",
-                      active ? "text-foreground" : "text-muted-foreground/70"
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      "truncate text-[10px] font-extrabold leading-none",
-                      active && "drop-shadow-[0_0_8px_rgb(244_247_255/35%)]"
-                    )}
-                  >
-                    {item.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+      <nav aria-label="التنقل الرئيسي السفلي" dir="ltr" className="bottom-nav-enter fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(env(safe-area-inset-bottom),0.625rem)] sm:px-6">
+        <div className="phantom-nav-wrap">
+          {BAR_ITEMS.map(item=>{
+            const Icon=item.icon;
+            const active=(item.kind==="home"&&isHome)||(item.kind==="check"&&isCheck)||(item.kind==="threats"&&isThreats)||(item.kind==="system"&&isSystem)||(item.kind==="settings"&&isSettings);
+            return <button key={item.key} type="button" className="phantom-nav-button" onClick={()=>barAction(item.kind)} aria-current={active?"page":undefined}><Icon aria-hidden/><span dir="rtl">{item.label}</span></button>;
+          })}
         </div>
       </nav>
 

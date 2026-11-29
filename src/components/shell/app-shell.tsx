@@ -169,7 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <ShellContext.Provider value={ctxValue}>
-      <div className="min-h-screen">
+      <div className="min-h-screen bg-[#030f1d]">
         {/* عمود المحتوى الوحيد — عرض كامل بلا سايدبار ولا أعمدة */}
         <div className="flex min-h-screen flex-col">
           <AppHeader />

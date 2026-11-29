@@ -12,8 +12,7 @@
  */
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Bell, BellRing, ScanSearch } from "lucide-react";
-import { CyberShieldLogo } from "@/components/shield-logo";
+import { Bell, BellRing, Hexagon, Menu, ScanSearch } from "lucide-react";
 import { OwnerModal } from "@/components/owner/owner-modal";
 import { useOwnerGesture } from "@/components/owner/use-owner-gesture";
 import {
@@ -56,7 +55,7 @@ function useUtcClock(): string {
 }
 
 export function AppHeader() {
-  const { navigate } = useShell();
+  const { navigate, activeView } = useShell();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   // بوابة المالك v3.3.9 — خمس نقرات متتالية على الشعار (ضمن 4 ثوانٍ) تفتح
@@ -123,46 +122,20 @@ export function AppHeader() {
   }
 
   return (
-    <header ref={headerRef} className="glass sticky top-0 z-30 border-b border-border shadow-[0_12px_40px_-24px_rgb(0_0_0/70%)]">
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-3 px-4 pb-3.5 pt-3.5 sm:px-6">
-        {/* الصف العلوي: الشعار + العنوان — زر الإشعارات في الطرف */}
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              handleLogoTap();
-              navigate("dashboard");
-            }}
-            aria-label="DERAAK — العودة إلى الرئيسية"
-            className="group flex min-w-0 items-center gap-2.5"
-          >
-            <span className="relative flex size-12 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/6 shadow-[0_0_26px_-8px_rgb(244_247_255/45%)] transition-all duration-300 group-hover:border-white/50 group-hover:shadow-[0_0_30px_-8px_rgb(244_247_255/60%)]">
-              <CyberShieldLogo className="size-8" />
-            </span>
-            <span className="flex min-w-0 flex-col items-start gap-0.5">
-              <span className="gold-text font-mono text-xl font-black leading-none tracking-wide" dir="ltr">
-                DERAAK_
-              </span>
-              <span className="text-[9px] font-bold uppercase tracking-[0.3em] text-muted-foreground" dir="ltr">
-                GHOST / PROTOCOL
-              </span>
-            </span>
-          </button>
-
-          {/* زر الإشعارات — مرتبط بالنظام الحالي: الاتصال + الإصدار + التحديث */}
-          <button
-            type="button"
-            onClick={() => setNotifOpen(true)}
-            aria-label={`إشعارات النظام — الاتصال ${online ? "متاح" : "مقطوع"}، الإصدار ${APP_VERSION}`}
-            className="relative flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card/70 text-secondary-foreground transition-all duration-300 hover:border-white/40 hover:bg-white/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-          >
-            {updateAvailable ? <BellRing className="size-5 text-white" aria-hidden /> : <Bell className="size-5" aria-hidden />}
-            {updateAvailable && (
-              <span className="absolute end-2 top-2 size-2 rounded-full bg-red-400 ghost-dot" aria-hidden />
-            )}
-          </button>
+    <header ref={headerRef} className="phantom-header sticky top-0 z-30">
+      <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-2 px-3 sm:px-6">
+        <div className="phantom-header-inner" dir="ltr">
+          <div className="phantom-header-left">
+            <button type="button" className="phantom-square relative" aria-label="إشعارات النظام" onClick={()=>setNotifOpen(true)}>
+              {updateAvailable ? <BellRing aria-hidden/> : <Bell aria-hidden/>}
+              {updateAvailable && <span className="absolute right-2 top-2 size-2 rounded-full bg-sky-300" aria-hidden/>}
+            </button>
+            <button type="button" className="phantom-square" aria-label="قائمة النظام" aria-haspopup="dialog" onClick={()=>window.dispatchEvent(new Event("deraak:system-menu"))}><Menu aria-hidden/></button>
+          </div>
+          <button type="button" className="phantom-brand" onClick={()=>{handleLogoTap();navigate("dashboard")}} aria-label="DERAAK — العودة إلى الرئيسية"><span className="phantom-word">DERAAK</span><span className="phantom-subtitle">PHANTOM / ELITE</span></button>
+          <div className="phantom-header-right"><button type="button" className="phantom-square" aria-label="الحساب والإعدادات" onClick={()=>navigate("settings")}><Hexagon aria-hidden/></button></div>
         </div>
-
+        {activeView !== "dashboard" && <>
         {/* شريط HUD دقيق — كل قيمته حية من النظام */}
         <div className="flex items-center justify-between gap-2 font-mono text-[10px] tracking-wider text-muted-foreground" dir="ltr" aria-hidden>
           <span className="flex items-center gap-1.5">
@@ -193,6 +166,7 @@ export function AppHeader() {
             />
           </div>
         </form>
+        </>}
         <OwnerModal open={ownerGateOpen} onClose={closeOwnerGate} />
       </div>
 

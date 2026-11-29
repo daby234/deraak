@@ -2,6 +2,7 @@ import { APP_VERSION_NUM } from "@/lib/version";
 import type { Metadata, Viewport } from "next";
 import { Cairo } from "next/font/google";
 import "./globals.css";
+import "./phantom.css";
 import { Toaster } from "@/components/ui/sonner";
 import { SWRegister } from "@/components/pwa/sw-register";
 import { ConnectionMonitor } from "@/components/pwa/connection-monitor";
@@ -13,7 +14,7 @@ const cairo = Cairo({
 });
 
 export const metadata: Metadata = {
-  title: "DERAAK | GHOST PROTOCOL — فاحص الروابط والأرقام المشبوهة",
+  title: "DERAAK | PHANTOM / ELITE — فاحص الروابط والأرقام المشبوهة",
   description:
     "تطبيق حماية من الانتحال وسرقة البيانات: افحص الروابط الملغومة والأرقام المشبوهة ورسائل النصب قبل أن تقع في الفخ، وأبلغ عنها لتحمي غيرك.",
   keywords: ["حماية", "تصيد", "نصب", "روابط ملغومة", "أرقام مشبوهة", "انتحال", "أمن رقمي"],
@@ -44,7 +45,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#090b10",
+  themeColor: "#030f1d",
 };
 
 /**

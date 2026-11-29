@@ -2,7 +2,7 @@
 
 /**
  * الرئيسية — GHOST PROTOCOL: مركز القيادة السيبرانية (شبح هندسي أبيض +
- * رادار 360° + شبكة إلكترونية + مسح ضوئي)، واجهة طرفية DERAAK GHOST OS
+ * رادار 360° + شبكة إلكترونية + مسح ضوئي)، واجهة طرفية DERAAK PHANTOM OS
  * بأوامر محلية آمنة (help/status/clear/version) مربوطة بالبيانات الحقيقية
  * فقط، وشبكة وحدات سيبرانية تنقل إلى الأقسام الفعلية كلها.
  *
@@ -27,7 +27,6 @@ import {
   FileSearch,
   FolderLock,
   Info,
-  LifeBuoy,
   Link2,
   Megaphone,
   MessageSquareText,
@@ -42,7 +41,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useShell } from "@/components/shell/shell-context";
 import { useOnline } from "@/components/shell/use-online";
 import { APP_VERSION } from "@/components/shell/nav-config";
-import { CyberShieldLogo } from "@/components/shield-logo";
+import { PhantomHome } from "./phantom-home";
 import { HELP_STAGES } from "@/components/assistant/assistant-section";
 import { VERDICT_META } from "@/lib/constants";
 
@@ -128,7 +127,7 @@ const GHOST_MODULES: Array<{
   { unit: "M-10", en: "INCIDENT TRACKING", ar: "تتبع الحوادث", desc: "متابعة بلاغك بالرقم المرجعي ورمز التتبع", icon: ClipboardList, view: "track" },
 ];
 
-/* ===== الطرفية — DERAAK GHOST OS: عرض محلي آمن بلا أي تنفيذ فعلي ===== */
+/* ===== الطرفية — DERAAK PHANTOM OS: عرض محلي آمن بلا أي تنفيذ فعلي ===== */
 
 type TermKind = "boot" | "cmd" | "ok" | "info" | "err";
 interface TermLine {
@@ -137,7 +136,7 @@ interface TermLine {
 }
 
 const BOOT_LINES: TermLine[] = [
-  { text: "DERAAK GHOST OS", kind: "boot" },
+  { text: "DERAAK PHANTOM OS", kind: "boot" },
   { text: "> Initializing interface...", kind: "boot" },
   { text: "> Loading security modules...", kind: "boot" },
   { text: "> Checking system status...", kind: "boot" },
@@ -212,7 +211,7 @@ function GhostTerminal({
       setLines((prev) => [
         ...prev,
         echo,
-        { text: `DERAAK GHOST PROTOCOL ${APP_VERSION} — واجهة العرض الحالية`, kind: "ok" },
+        { text: `DERAAK PHANTOM / ELITE ${APP_VERSION} — واجهة العرض الحالية`, kind: "ok" },
       ]);
       return;
     }
@@ -259,7 +258,7 @@ function GhostTerminal({
           <span className="size-2.5 rounded-full bg-emerald-400/70" />
         </span>
         <span className="font-mono text-[10px] font-bold tracking-[0.25em] text-muted-foreground">
-          DERAAK GHOST OS — TERMINAL
+          DERAAK PHANTOM OS — TERMINAL
         </span>
         <span className="size-2.5" aria-hidden />
       </div>
@@ -315,7 +314,7 @@ export function DashboardView() {
   const online = useOnline();
 
   // نفس مفتاح استعلام مركز العمليات — جلب واحد يخدم القسمين
-  const { data: stats, isLoading: statsLoading } = useQuery<StatsData>({
+  const { data: stats, isLoading: statsLoading, isError: statsError } = useQuery<StatsData>({
     queryKey: ["stats"],
     queryFn: async () => {
       const res = await fetch("/api/stats");
@@ -352,7 +351,8 @@ export function DashboardView() {
   const modules = useMemo(() => GHOST_MODULES, []);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
+    <div className="mx-auto w-full max-w-[1000px] px-3 sm:px-6">
+      <PhantomHome serverReady={!!stats && !statsError} serverFailed={statsError} />
       {/* ===== إشعار المنصة التجريبية — صادق وغير مخيف ===== */}
       <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-400/35 bg-amber-400/8 px-4 py-3" role="note">
         <Info className="mt-0.5 size-4 shrink-0 text-amber-400" aria-hidden />
@@ -362,84 +362,9 @@ export function DashboardView() {
         </p>
       </div>
 
-      {/* ===== مركز القيادة السيبرانية — Cyber Command Center ===== */}
-      <section aria-labelledby="ghost-hero-title" className="hero-glow mt-4">
-        <div className="relative overflow-hidden rounded-2xl border border-border bg-[#0B1629]/70">
-          {/* الشبكة الإلكترونية + خط المسح + توهج أبيض خافت */}
-          <div aria-hidden className="ghost-grid absolute inset-0 opacity-60" />
-          <div aria-hidden className="ghost-scanline" />
-          <div aria-hidden className="absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full bg-white/6 blur-3xl" />
-
-          <div className="relative px-5 py-7 sm:px-7 sm:py-9">
-            <div className="flex flex-col items-center text-center">
-              {/* الرادار 360° — حلقات متداخلة + مكنسة دوارة + الشبح في المركز */}
-              <div className="relative mb-5 size-44" aria-hidden>
-                <svg viewBox="0 0 176 176" className="absolute inset-0 size-full">
-                  <circle cx="88" cy="88" r="84" fill="none" stroke="rgb(41 60 88 / 80%)" strokeWidth="1" />
-                  <circle cx="88" cy="88" r="62" fill="none" stroke="rgb(41 60 88 / 65%)" strokeWidth="1" />
-                  <circle cx="88" cy="88" r="40" fill="none" stroke="rgb(41 60 88 / 55%)" strokeWidth="1" />
-                  <circle cx="88" cy="88" r="18" fill="none" stroke="rgb(154 172 199 / 45%)" strokeWidth="1" />
-                  <line x1="88" y1="4" x2="88" y2="172" stroke="rgb(41 60 88 / 45%)" strokeWidth="0.8" />
-                  <line x1="4" y1="88" x2="172" y2="88" stroke="rgb(41 60 88 / 45%)" strokeWidth="0.8" />
-                  {/* بقع رادار زخرفية بلا دلالة بيانات */}
-                  <circle cx="120" cy="56" r="2.4" fill="rgb(244 247 255 / 55%)" />
-                  <circle cx="58" cy="118" r="2" fill="rgb(244 247 255 / 40%)" />
-                  <circle cx="104" cy="128" r="1.8" fill="rgb(154 172 199 / 55%)" />
-                </svg>
-                {/* مكنسة المسح الدوارة */}
-                <div
-                  className="ghost-radar absolute inset-0 rounded-full"
-                  style={{
-                    background:
-                      "conic-gradient(from 0deg, rgb(244 247 255 / 16%) 0deg, rgb(244 247 255 / 4%) 46deg, transparent 90deg, transparent 360deg)",
-                  }}
-                />
-                {/* الشبح — مركز الرادار */}
-                <span className="absolute left-1/2 top-1/2 flex size-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl border border-white/30 bg-white/8 shadow-[0_0_36px_-6px_rgb(244_247_255/55%)]">
-                  <CyberShieldLogo className="size-10" />
-                </span>
-              </div>
-
-              <p className="mb-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.4em] text-muted-foreground" dir="ltr">
-                CYBER COMMAND CENTER
-              </p>
-              <h1 id="ghost-hero-title" className="gold-text text-3xl font-black leading-tight sm:text-4xl">
-                بروتوكول الشبح
-              </h1>
-              <p className="mt-1 font-mono text-[11px] font-bold uppercase tracking-[0.35em] text-slate-300" dir="ltr">
-                GHOST / PROTOCOL
-              </p>
-              <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground">
-                منصة مساندة ضحايا الابتزاز الإلكتروني — إرشاد فوري وتحليل وفحص وتجهيز بلاغ آمن.
-                لست وحدك… درعك معك ضد الابتزاز.
-              </p>
-
-              <div className="mt-6 flex w-full flex-col items-center gap-2.5 sm:w-auto sm:flex-row">
-                <button
-                  type="button"
-                  onClick={() => openStage(0)}
-                  className="btn-gold flex w-full items-center justify-center gap-2.5 rounded-xl px-7 py-4 text-sm font-black sm:w-auto"
-                >
-                  <LifeBuoy className="size-5" aria-hidden />
-                  أحتاج مساعدة الآن
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openStat("total")}
-                  aria-label="دخول مركز العمليات — الإحصاءات الفعلية للنظام"
-                  className="btn-lux flex w-full items-center justify-center gap-2.5 rounded-xl px-7 py-4 text-sm font-black sm:w-auto"
-                >
-                  <Radar className="size-5" aria-hidden />
-                  دخول مركز العمليات
-                  <ArrowLeft className="size-4" aria-hidden />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ===== الطرفية — DERAAK GHOST OS ===== */}
+      <details className="phantom-extras">
+        <summary>المزيد من الأدوات والإحصاءات</summary>
+      {/* ===== الطرفية — DERAAK PHANTOM OS ===== */}
       <section aria-label="طرفية النظام" className="mt-5">
         <GhostTerminal stats={stats} statsLoading={statsLoading} online={online} />
       </section>
@@ -621,6 +546,7 @@ export function DashboardView() {
           متابعة بلاغ — بالرقم المرجعي ورمز التتبع
         </button>
       </section>
+      </details>
     </div>
   );
 }
