@@ -22,7 +22,7 @@ const nextConfig: NextConfig = {
         // صفحات HTML لا تُخزَّن أبداً — يمنع ظهور نسخة قديمة من الواجهة
         source: "/",
         headers: [
-          { key: "Cache-Control", value: "no-cache, must-revalidate" },
+          { key: "Cache-Control", value: "no-store, max-age=0, must-revalidate" },
         ],
       },
       {

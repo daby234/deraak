@@ -26,7 +26,8 @@ export function UpdateNotice() {
         if (cancelled || !data.version) return;
 
         const stored = localStorage.getItem(LS_KEY);
-        if (stored && stored !== data.version) {
+        const renderedVersion = document.querySelector('meta[name="app-version"]')?.getAttribute("content");
+        if ((renderedVersion && renderedVersion !== data.version) || (stored && stored !== data.version)) {
           // إن كانت الصفحة المعروضة هي نفسها النسخة الحية فقد أعادها
           // «حارس النسخة الحية» تلقائياً — مزامنة صامتة دون إزعاج
           const metaVersion = document

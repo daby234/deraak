@@ -5,7 +5,7 @@
  *   الأنيقة التي تتحقق تلقائياً كل 5 ثوانٍ وتعيد الفتح بمجرد عودة الخادم
  * - واجهات API وHMR تمر عبر الشبكة دائماً (بدون كاش)
  */
-const CACHE = "deraak-static-v36";
+const CACHE = "deraak-static-v362-phantom";
 const STATIC_PREFIXES = ["/_next/static/", "/icons/", "/manifest.json"];
 const PRECACHE = ["/offline.html"];
 
@@ -47,7 +47,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         try {
-          return await fetch(req, { signal: AbortSignal.timeout(30_000) });
+          return await fetch(req, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
         } catch {
           const cache = await caches.open(CACHE);
           const offline = await cache.match("/offline.html");
