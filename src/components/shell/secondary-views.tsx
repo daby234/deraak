@@ -15,13 +15,13 @@ import {
   ClipboardList,
   Copy,
   FolderLock,
-  LifeBuoy,
   Wrench,
 } from "lucide-react";
 import { BlackmailTrack } from "@/components/blackmail/blackmail-track";
 import { BlackmailVault } from "@/components/blackmail/blackmail-vault";
 import { useShell } from "@/components/shell/shell-context";
-import { itemsByGroup, NAV_GROUPS } from "@/components/shell/nav-config";
+import { itemsByGroup } from "@/components/shell/nav-config";
+import { SystemTerminal } from "@/components/dashboard/system-terminal";
 
 const TRACK_PREFILL_KEY = "deraak:track-prefill";
 
@@ -155,14 +155,14 @@ export function ToolsLanding() {
       </div>
 
       <div className="space-y-5">
-        {NAV_GROUPS.filter((g) => g !== "الأساسي").map((group) => {
-          const items = itemsByGroup(group);
+        {(["أدوات الحماية"] as const).map((group) => {
+          const items = itemsByGroup(group).filter(item=>item.view!=="ai");
           if (!items.length) return null;
           return (
             <div key={group}>
               <p className="mb-2.5 flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-primary/60">
                 <span aria-hidden className="gold-hairline w-6" />
-                {group === "أدوات الحماية" ? "أدوات الفحص والمجتمع" : group}
+                أدوات الفحص والمجتمع
               </p>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {items.map((item) => (
@@ -183,31 +183,12 @@ export function ToolsLanding() {
                     <ChevronLeft className="size-4 shrink-0 text-primary/60" aria-hidden />
                   </button>
                 ))}
-                {/* المسار الكلاسيكي — إضافة ضمن أرضية الأدوات */}
-                {group === "مسارات سابقة" && null}
               </div>
             </div>
           );
         })}
 
-        {/* بطاقة المسار الكلاسيكي ضمن أدوات الحماية */}
-        <button
-          type="button"
-          onClick={() => navigate("blackmail")}
-          aria-label="مركز التقديم التقليدي — النموذج الكلاسيكي الكامل"
-          className="group flex w-full items-center gap-3 rounded-2xl border border-border/60 bg-card/40 p-4 text-start backdrop-blur transition-all duration-300 hover:border-primary/45"
-        >
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 ring-1 ring-primary/25">
-            <LifeBuoy className="size-5.5 text-muted-foreground" aria-hidden />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-extrabold text-muted-foreground">مركز التقديم التقليدي</span>
-            <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground/70">
-              النموذج الكلاسيكي الكامل مع طلب المساندة والتوعية — للمسار الموصى به استخدم مساعد درعك
-            </span>
-          </span>
-          <ChevronLeft className="size-4 shrink-0 text-muted-foreground/50" aria-hidden />
-        </button>
+        <details className="d27-extras"><summary>طرفية النظام المعلوماتية</summary><div className="mt-3"><SystemTerminal/></div></details>
       </div>
     </section>
   );

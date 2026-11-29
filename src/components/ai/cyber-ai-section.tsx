@@ -11,8 +11,9 @@
  * - المحادثات والتحليلات لا تُخزَّن على الخادم.
  */
 import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import { Bot, BrainCircuit, FlaskConical, Radar, ScanSearch, Siren } from "lucide-react";
+import { Bot, ClipboardList, ShieldCheck, Settings, ChevronDown } from "lucide-react";
+import { useShell } from "@/components/shell/shell-context";
+import { navigateToSection } from "@/lib/ai/handoff";
 import { CyberAiDashboard } from "@/components/ai/ai-dashboard";
 import { AiAssistant } from "@/components/ai/ai-assistant";
 import { AiThreatDetector } from "@/components/ai/ai-threat-detector";
@@ -55,13 +56,14 @@ const TAB_LABELS: Record<CyberAiTab, string> = {
 
 /** v3.4.3 — مساران واضحان داخل CYBER AI: حماية المستخدم ثم المختبر الأخلاقي */
 const TAB_GROUPS: Array<{ label: string; hint: string; tabs: CyberAiTab[] }> = [
-  { label: "حماية المستخدم والابتزاز", hint: "لأي شخص تعرض لتهديد أو يحتاج إرشاداً — بلا حساب ولا بيانات", tabs: ["overview", "agent", "assistant", "detector", "analyzer", "assessment", "guide"] },
+  { label: "حماية المستخدم والابتزاز", hint: "لأي شخص تعرض لتهديد أو يحتاج إرشاداً — بلا حساب ولا بيانات", tabs: ["analyzer", "detector", "assessment", "guide", "overview", "agent"] },
   { label: "مختبر الأمن الأخلاقي", hint: "لمن يملك أصولاً ونطاقات مصرّح بها — تحقق ملكية وفحص محدود", tabs: ["lab"] },
   { label: "الخبرة الدفاعية المتقدمة", hint: "تحليل أمني وخطط حوادث واستخبارات — للمهتمين والمختصين", tabs: ["analysis", "incident", "intel"] },
 ];
 
 export function CyberAiSection() {
-  const [tab, setTab] = useState<CyberAiTab>("overview");
+  const [tab, setTab] = useState<CyberAiTab>("assistant");
+  const {navigate}=useShell();
   const [engine, setEngine] = useState<EngineChoice>("auto");
 
   // استرجاع اختيار المحرك من جهاز المستخدم (بلا خادم، بلا تتبع) — بعد أول رسم
@@ -94,97 +96,23 @@ export function CyberAiSection() {
   }
 
   return (
-    <section id="ai" className="mx-auto w-full max-w-7xl scroll-mt-24 px-4" aria-labelledby="ai-title">
-      {/* ترويسة القسم */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: "-60px" }}
-        transition={{ duration: 0.35 }}
-        className="card-lux relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-b from-primary/10 to-transparent p-5 shadow-[0_18px_50px_-24px_rgb(0_0_0/62%)] sm:p-7"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <span className="relative flex size-14 shrink-0 items-center justify-center rounded-2xl border border-white/25 bg-white/6 shadow-[0_0_35px_-10px_rgb(244_247_255/55%)] ring-1 ring-white/25">
-              <span aria-hidden className="ghost-pulse absolute inset-0 rounded-2xl ring-1 ring-white/30" />
-              <BrainCircuit className="size-8 text-foreground" aria-hidden />
-            </span>
-            <div>
-              <h2 id="ai-title" className="text-2xl font-black text-foreground sm:text-3xl">
-                DERAAK AI — الذكاء الاصطناعي للحماية الرقمية
-              </h2>
-              <p className="mt-1 font-mono text-sm font-semibold text-slate-300" dir="ltr">
-                DERAAK AI — Intelligent Digital Protection
-              </p>
-              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-                مسارَان واضحان: <span className="font-bold text-foreground">حماية المستخدم والابتزاز</span> — مساعد عربي خبير،
-                كاشف تهديدات، محلل ابتزاز يجهّز مسودة بلاغ، تصنيف خطورة، ودليل حماية؛ و
-                <span className="font-bold text-slate-300"> مختبر الأمن الأخلاقي</span> — مراجعة ساكنة لملفاتك ونطاقاتك
-                المصرّح بها بعد إثبات ملكية، بلا أي فحص لمواقع الآخرين. ومعها خبرة دفاعية متقدمة: تحليل أمني شامل، خطط
-                استجابة للحوادث، واستخبارات تهديدات.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* مبادئ صادقة ثابتة */}
-        <ul className="mt-5 flex flex-wrap gap-2" aria-label="مبادئ قسم الذكاء الاصطناعي">
-          {["مؤشرات واحتمالات — لا حكم نهائي", "لا تخزين للمحادثات على الخادم", "الملفات تُحلل لحظياً ثم تضيع", "الموافقة الصريحة قبل أي إرسال خارجي", "المختبر: أصولك فقط بعد إثبات ملكية"].map((p) => (
-            <li key={p} className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-bold text-amber-200">
-              {p}
-            </li>
-          ))}
-        </ul>
-
-        {/* محدد محرك الذكاء الاصطناعي */}
-        <div className="mt-4 rounded-xl border border-border/70 bg-background/50 p-3">
-          <EngineSelector value={engine} onChange={chooseEngine} />
-          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-            المحرك المحلي مجاني وافتراضي، وQwen اختياري داخل المحادثة. OpenAI اختياري فقط عند اختيار المستخدم وموافقته وتوفر المفتاح؛ لا انتقال تلقائياً إلى خدمة مدفوعة.
-          </p>
-        </div>
-      </motion.div>
-
-      {/* التبويبات — مسارات مجمّعة واضحة */}
-      <div className="mt-6">
-        <div role="tablist" aria-label="أدوات الذكاء الاصطناعي" className="space-y-3">
-          {TAB_GROUPS.map((group) => (
-            <div key={group.label}>
-              <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2">
-                <p className="text-xs font-black text-amber-300">{group.label}</p>
-                <p className="text-[10px] font-bold text-muted-foreground">{group.hint}</p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {group.tabs.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === id}
-                    onClick={() => setTab(id)}
-                    className={`flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-bold transition-all duration-300 ${
-                      tab === id
-                        ? "border-primary/45 bg-primary/15 text-amber-200 shadow-[inset_0_1px_0_0_rgb(229_199_121/12%)]"
-                        : "border-transparent text-muted-foreground hover:bg-primary/10 hover:text-foreground"
-                    }`}
-                  >
-                    {id === "overview" && <Bot className="size-4" aria-hidden />}
-                    {id === "analysis" && <ScanSearch className="size-4" aria-hidden />}
-                    {id === "incident" && <Siren className="size-4" aria-hidden />}
-                    {id === "intel" && <Radar className="size-4" aria-hidden />}
-                    {id === "lab" && <FlaskConical className="size-4" aria-hidden />}
-                    {TAB_LABELS[id]}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-4" role="tabpanel" aria-label={TAB_LABELS[tab]}>
+    <section id="ai" className="mx-auto w-full max-w-4xl scroll-mt-24 px-3 sm:px-5" aria-labelledby="ai-title">
+      <div className="d27-ai-heading">
+        <span className="d27-ai-mark"><Bot aria-hidden/></span>
+        <div className="min-w-0"><h2 id="ai-title">مساعد درعك الذكي</h2><p dir="ltr" className="text-xs font-bold text-primary">DERAAK AI</p><p className="mt-1 text-sm text-muted-foreground">مساعدك الأساسي للتعامل مع الابتزاز والتهديد الإلكتروني، وخطوات الحماية المناسبة لحالتك.</p></div>
+      </div>
+      <div className="d27-ai-actions">
+        <button type="button" onClick={()=>setTab("assistant")} aria-pressed={tab==="assistant"}><Bot size={17} aria-hidden/>المحادثة</button>
+        <button type="button" onClick={()=>navigateToSection("blackmail","report")}><ClipboardList size={17} aria-hidden/>تقديم بلاغ ابتزاز</button>
+        <button type="button" onClick={()=>navigate("help")}><ShieldCheck size={17} aria-hidden/>تجهيز البلاغ خطوة بخطوة</button>
+      </div>
+      <div className={tab==="assistant"?"mt-4":"hidden"} aria-hidden={tab!=="assistant"} inert={tab!=="assistant"}>
+        <AiAssistant engine={engine} />
+      </div>
+      {tab!=="assistant" && <div className="mt-4" role="tabpanel" aria-label={TAB_LABELS[tab]}>
+          <button type="button" className="mb-3 text-sm font-bold text-primary" onClick={()=>setTab("assistant")}>العودة إلى محادثة مساعد درعك</button>
           {tab === "overview" && <CyberAiDashboard onNavigate={setTab} />}
           {tab === "agent" && <CyberAiAgent />}
-          {tab === "assistant" && <AiAssistant engine={engine} />}
           {tab === "detector" && <AiThreatDetector />}
           {tab === "analyzer" && <AiBlackmailAnalyzer />}
           {tab === "assessment" && <AiRiskAssessment />}
@@ -193,8 +121,18 @@ export function CyberAiSection() {
           {tab === "analysis" && <AiSecurityAnalysis engine={engine} />}
           {tab === "incident" && <AiIncidentPlanner engine={engine} />}
           {tab === "intel" && <AiThreatIntel engine={engine} />}
+      </div>}
+      <details className="d27-extras">
+        <summary className="d27-ai-summary"><ChevronDown size={17} aria-hidden/> أدوات الذكاء المساندة والمتقدمة</summary>
+        <div className="space-y-4 pt-3">
+          {TAB_GROUPS.map(group=><div key={group.label}><p className="text-xs font-bold text-muted-foreground">{group.label}</p><p className="mb-2 text-[11px] text-muted-foreground">{group.hint}</p><div className="flex flex-wrap gap-2">{group.tabs.map(id=><button key={id} type="button" aria-pressed={tab===id} onClick={()=>setTab(id)} className={`min-h-11 rounded-xl border px-3 text-sm font-bold ${tab===id?"border-primary/60 bg-primary/10 text-primary":"border-border bg-background/40 text-foreground"}`}>{TAB_LABELS[id]}</button>)}</div></div>)}
+          <p className="text-xs leading-relaxed text-muted-foreground">التحليلات مؤشرات وليست أحكاماً نهائية. المختبر للأصول التي تملكها أو تملك تصريحاً بفحصها فقط.</p>
         </div>
-      </div>
+      </details>
+      <details className="d27-extras mb-6">
+        <summary className="d27-ai-summary"><Settings size={17} aria-hidden/> إعدادات محرك المساعد</summary>
+        <div className="pt-3"><EngineSelector value={engine} onChange={chooseEngine}/><p className="mt-2 text-xs leading-relaxed text-muted-foreground">محرك درعك هو الافتراضي. Qwen اختياري داخل المحادثة، وOpenAI لا يُستخدم إلا عند اختياره والموافقة على المعالجة الخارجية وتوفر المفتاح.</p></div>
+      </details>
     </section>
   );
 }

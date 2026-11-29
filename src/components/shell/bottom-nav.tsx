@@ -16,22 +16,19 @@
  *   القفل المزدوج كما هو.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  BadgeCheck,
   BookOpen,
   Menu,
   ChevronLeft,
   ClipboardList,
   Headset,
   Home,
-  LogIn,
   Megaphone,
   SearchCheck,
   Settings,
   ShieldAlert,
   ShieldPlus,
-  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -53,97 +50,23 @@ import { cn } from "@/lib/utils";
 import { NAV_EVENT } from "@/lib/ai/handoff";
 import { useShell } from "./shell-context";
 import { useOnline } from "./use-online";
-import { APP_VERSION, navItemForView, type ViewId } from "./nav-config";
+import { APP_VERSION, type ViewId } from "./nav-config";
+import { openPrimaryAssistant } from "./primary-assistant";
 import { MySavedReports } from "@/components/reports/mine-panels";
 
-/** المشاهد التي تُضاء عبر عنصر «المزيد» في الشريط */
-
-/**
- * المشاهد الثانوية المحفوظة داخل لوحة «المزيد» — كلها بروابطها القديمة.
- * social-verify وblackmail انتقلا إلى مجموعة «الميزات الإضافية» أعلاها
- * (بطاقات منقولة من الرئيسية) فلا تكرار داخل اللوحة.
- */
-const EXTRA_VIEWS: ViewId[] = [
-  "help",
-  "vault",
-  "check",
-  "advanced",
-  "accounts",
-  "ai",
-  "stats",
-];
-
-/**
- * المدخلات الخمسة للشريط — GHOST PROTOCOL (DOM بهذا الترتيب يعرض RTL من اليمين لليسار):
- * الرئيسية • الفحص • GHOST AI (الزر المركزي المرتفع) • النظام • الإعدادات.
- * «تقديم بلاغ» و«بلاغاتي» نُقلتا إلى صدر لوحة «النظام» — بلا فقدان لأي مسار.
- */
 const BAR_ITEMS: Array<{key:string;label:string;icon:LucideIcon;kind:"home"|"help"|"report"|"track"|"system"}> = [
   {key:"home",label:"الرئيسية",icon:Home,kind:"home"},
-  {key:"help",label:"مساعدة",icon:Headset,kind:"help"},
+  {key:"help",label:"مساعد درعك",icon:Headset,kind:"help"},
   {key:"report",label:"بلاغ ابتزاز",icon:ShieldAlert,kind:"report"},
   {key:"track",label:"متابعة بلاغ",icon:ClipboardList,kind:"track"},
   {key:"system",label:"المزيد",icon:Menu,kind:"system"},
 ];
 
-/**
- * بطاقات «الميزات الإضافية» — نُقلت من الصفحة الرئيسية إلى لوحة «المزيد»
- * بنفس التسميات والأيقونات والأوصاف والوجهات دون أي تغيير في المشاهد.
- */
-const FEATURE_CARDS: Array<{
-  view: ViewId;
-  label: string;
-  description: string;
-  icon: LucideIcon;
-  muted?: boolean;
-}> = [
-  {
-    view: "tools",
-    label: "فحص الروابط والأرقام والحسابات",
-    description: "فحص سريع، فحص شامل، فاحص الحسابات، CYBER AI، والبلاغات المجتمعية",
-    icon: SearchCheck,
-  },
-  {
-    view: "social-verify",
-    label: "فاحص الحسابات",
-    description: "هل الحساب رسمي أم منتحل؟ الصق الرسالة وافحصها فوراً",
-    icon: BadgeCheck,
-  },
-  {
-    view: "blackmail",
-    label: "مركز التقديم التقليدي",
-    description: "النموذج الكلاسيكي الكامل لمن يفضّله — المساعد المحادثي هو المسار الموصى به",
-    icon: ShieldAlert,
-    muted: true,
-  },
-];
-
-/** أقسام سريعة داخل لوحة «المزيد» — وجهات قائمة كما هي */
-const MORE_PRIMARY: Array<{ label: string; description: string; icon: LucideIcon; action: ViewId }> = [
-  {
-    label: "البلاغات العامة",
-    description: "أضف بلاغك وتصفّح تحذيرات المجتمع",
-    icon: Megaphone,
-    action: "reports",
-  },
-  {
-    label: "التوعية الرقمية",
-    description: "درعك المعرفي — قواعد ذهبية وأخبار الاحتيال",
-    icon: BookOpen,
-    action: "tips",
-  },
-  {
-    label: "الإعدادات",
-    description: "حسابك وهويتك المجهولة وتفضيلاتك",
-    icon: Settings,
-    action: "settings",
-  },
-  {
-    label: "الدخول والحساب",
-    description: "سجّل أو أنشئ حساباً — لسجل بلاغات يعود إليك من أي جهاز",
-    icon: LogIn,
-    action: "auth",
-  },
+// One entry per secondary destination. Primary services live on the home page.
+const MORE_PRIMARY: Array<{label:string;description:string;icon:LucideIcon;action:ViewId}> = [
+  {label:"أدوات الحماية",description:"فحص الروابط والأرقام والرسائل والحسابات، والبلاغات المجتمعية والإحصائيات.",icon:SearchCheck,action:"tools"},
+  {label:"التوعية الرقمية",description:"إرشادات الوقاية وأخبار الاحتيال.",icon:BookOpen,action:"tips"},
+  {label:"الإعدادات والحساب",description:"الملف الشخصي وتفضيلات الخصوصية والأمان.",icon:Settings,action:"settings"},
 ];
 
 export function BottomNav() {
@@ -160,10 +83,8 @@ export function BottomNav() {
     return () => {window.removeEventListener("deraak:system-menu",open);window.removeEventListener("deraak:report-menu",report)};
   },[]);
 
-  const extras = useMemo(() => EXTRA_VIEWS.map((v) => navItemForView(v)), []);
-
   const isHome = activeView === "dashboard";
-  const isHelp = activeView === "help";
+  const isHelp = activeView === "ai" || activeView === "help";
   const isReport = activeView === "blackmail";
   const isTrack = activeView === "track";
   const isSystem = !isHome&&!isHelp&&!isReport&&!isTrack;
@@ -205,7 +126,7 @@ export function BottomNav() {
   }
 
   function barAction(kind: (typeof BAR_ITEMS)[number]["kind"]) {
-    switch(kind){case "home":return navigate("dashboard");case "help":return navigate("help");case "report":return openBlackmailReport();case "track":return navigate("track");case "system":return setMoreOpen(true)}
+    switch(kind){case "home":return navigate("dashboard");case "help":return openPrimaryAssistant(navigate);case "report":return openBlackmailReport();case "track":return navigate("track");case "system":return setMoreOpen(true)}
   }
   return (<>
     <nav className="d27-bottom" dir="rtl" aria-label="التنقل السفلي"><div className="d27-bottom-inner">
@@ -325,109 +246,14 @@ export function BottomNav() {
           <SheetHeader className="pt-4 text-center sm:text-center">
             <SheetTitle className="gold-text text-xl font-black">المزيد من الخدمات</SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground">
-              إدارة بلاغاتك، خزانة الأدلة وأدوات الحماية والتوعية والإعدادات.
+              إدارة البلاغات والأدوات المساندة والإعدادات.
             </SheetDescription>
           </SheetHeader>
 
           <div className="mt-4 max-h-[55vh] space-y-4 overflow-y-auto pe-1">
-            {/* صدر اللوحة: تقديم بلاغ وبلاغاتي — المساران القائمان بلا أي تغيير */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  setReportOpen(true);
-                }}
-                aria-haspopup="dialog"
-                className="group flex items-center gap-2.5 rounded-2xl border border-red-500/35 bg-red-500/8 p-3 text-start transition-all duration-300 hover:border-red-400/60 hover:bg-red-500/14 outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-              >
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-red-500/12 ring-1 ring-red-400/40">
-                  <ShieldPlus className="size-5 text-red-300" aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-extrabold text-foreground">تقديم بلاغ</span>
-                  <span className="block text-[10px] text-muted-foreground">ابتزاز أو بلاغ عام</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  setMineOpen(true);
-                }}
-                aria-haspopup="dialog"
-                className="group flex items-center gap-2.5 rounded-2xl border border-border bg-card/50 p-3 text-start transition-all duration-300 hover:border-white/40 hover:bg-white/8 outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-              >
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/8 ring-1 ring-white/25">
-                  <ClipboardList className="size-5 text-foreground" aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-extrabold text-foreground">بلاغاتي</span>
-                  <span className="block text-[10px] text-muted-foreground">متابعة وإدارة وحذف</span>
-                </span>
-              </button>
-            </div>
-            {/* الميزات الإضافية — نُقلت كاملة من الصفحة الرئيسية إلى هذه اللوحة */}
-            <div>
-              <p className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-primary/60">
-                <Sparkles className="size-3.5" aria-hidden />
-                الميزات الإضافية
-              </p>
-              <div className="space-y-2.5">
-                {FEATURE_CARDS.map((item) => (
-                  <button
-                    key={item.view}
-                    type="button"
-                    onClick={() => openView(item.view)}
-                    aria-label={`${item.label} — ${item.description}`}
-                    className={cn(
-                      "group flex w-full items-center gap-3 rounded-2xl border p-3.5 text-start backdrop-blur transition-all duration-300",
-                      item.muted
-                        ? "border-border/60 bg-card/40 hover:border-primary/45"
-                        : "border-primary/25 bg-card/50 hover:border-primary/55 hover:bg-primary/8"
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "flex size-11 shrink-0 items-center justify-center rounded-full ring-1 transition-colors duration-300",
-                        item.muted ? "bg-primary/10 ring-primary/25" : "bg-primary/12 ring-primary/40"
-                      )}
-                    >
-                      <item.icon
-                        className={cn("size-5.5", item.muted ? "text-muted-foreground" : "text-primary")}
-                        aria-hidden
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className={cn(
-                          "block text-sm font-extrabold",
-                          item.muted ? "text-muted-foreground" : "text-foreground"
-                        )}
-                      >
-                        {item.label}
-                      </span>
-                      <span
-                        className={cn(
-                          "block truncate text-[11px]",
-                          item.muted ? "text-muted-foreground/70" : "text-muted-foreground"
-                        )}
-                      >
-                        {item.description}
-                      </span>
-                    </span>
-                    <ChevronLeft
-                      className={cn(
-                        "size-4 shrink-0",
-                        item.muted ? "text-muted-foreground/50" : "text-primary/60"
-                      )}
-                      aria-hidden
-                    />
-                  </button>
-                ))}
-              </div>
-            </div>
-
+            <button type="button" onClick={()=>{setMoreOpen(false);setMineOpen(true)}} aria-haspopup="dialog" className="flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-4 text-start hover:border-primary/40">
+              <ClipboardList className="size-6 shrink-0 text-primary" aria-hidden/><span className="min-w-0 flex-1"><b className="block text-sm">إدارة بلاغاتي</b><small className="block text-xs text-muted-foreground">عرض البلاغات المحفوظة وإدارتها أو حذفها وفق الصلاحيات.</small></span><ChevronLeft className="size-4 shrink-0" aria-hidden/>
+            </button>
             {/* أقسام سريعة — الوجهات القائمة كما هي */}
             <div>
               <p className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-primary/60">
@@ -458,35 +284,6 @@ export function BottomNav() {
               </div>
             </div>
 
-            <div>
-              <p className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-primary/60">
-                <span aria-hidden className="gold-hairline w-6" />
-                مشاهد وأدوات أخرى
-              </p>
-              <div className="grid grid-cols-2 gap-2.5">
-                {extras.map((item) => (
-                  <button
-                    key={item.view}
-                    type="button"
-                    onClick={() => openView(item.view)}
-                    aria-label={`${item.label} — ${item.description}`}
-                    className="group flex flex-col items-start gap-2 rounded-2xl border border-primary/25 bg-card/60 p-3.5 text-start backdrop-blur transition-all duration-300 hover:border-primary/55 hover:bg-primary/8"
-                  >
-                    <span className="flex size-9 items-center justify-center rounded-xl bg-primary/10 ring-1 ring-primary/25 transition-colors duration-300 group-hover:bg-primary/16">
-                      <item.icon className="size-[18px] text-primary" aria-hidden />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-extrabold text-foreground">
-                        {item.label}
-                      </span>
-                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-                        {item.description}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
 
           <div className="mt-5 flex items-center justify-center gap-2 border-t border-primary/15 pt-4 text-[10px] font-bold text-muted-foreground">
@@ -497,7 +294,7 @@ export function BottomNav() {
             <span>{online ? "متصل" : "غير متصل"}</span>
             <span className="text-primary/40">•</span>
             <span dir="ltr" className="font-mono font-extrabold text-amber-200/80">
-              CYBER GUARD {APP_VERSION}
+              DERAAK {APP_VERSION}
             </span>
           </div>
         </SheetContent>

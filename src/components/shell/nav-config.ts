@@ -89,8 +89,8 @@ export const NAV_ITEMS: NavItem[] = [
   {
     view: "help",
     href: "#help",
-    label: "أحتاج مساعدة الآن",
-    description: "مساعد درعك المحادثي — إرشاد فوري وتجهيز بلاغ بخطوات آمنة",
+    label: "تجهيز البلاغ خطوة بخطوة",
+    description: "نموذج إرشادي لتجهيز بلاغ الابتزاز بموافقتك",
     icon: Siren,
     group: "الأساسي",
     primary: true,
@@ -185,8 +185,8 @@ export const NAV_ITEMS: NavItem[] = [
   {
     view: "ai",
     href: "#ai",
-    label: "CYBER AI",
-    description: "مساعد ذكي وكاشف تهديدات",
+    label: "DERAAK AI — المساعد الذكي",
+    description: "المساعد الأساسي لمساندة ضحايا الابتزاز والتهديد الإلكتروني",
     icon: BrainCircuit,
     group: "أدوات الحماية",
   },

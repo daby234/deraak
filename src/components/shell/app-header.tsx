@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Bell, BellRing, Menu, ScanSearch, Home, ClipboardList, Headset, Info, UserRound, ShieldAlert } from "lucide-react";
 import { navigateToSection } from "@/lib/ai/handoff";
+import { openPrimaryAssistant } from "./primary-assistant";
 import { CyberShieldLogo } from "@/components/shield-logo";
 import { useAuth } from "@/components/auth/auth-provider";
 import type { ViewId } from "./nav-config";
@@ -112,7 +113,7 @@ export function AppHeader() {
       <div className="d27-header-inner">
         <button type="button" className="d27-brand" onClick={()=>{handleLogoTap();navigate("dashboard")}} aria-label="درعك — الرئيسية"><CyberShieldLogo/><span className="d27-brand-word"><b>درعك</b><small>DERAAK</small></span></button>
         <nav className="d27-desktop-nav" aria-label="التنقل الرئيسي">
-          {([{view:"dashboard",label:"الرئيسية",icon:Home},{view:"help",label:"المساعدة",icon:Headset},{view:"blackmail",label:"بلاغ ابتزاز",icon:ShieldAlert},{view:"track",label:"متابعة بلاغ",icon:ClipboardList}] as const).map(({view,label,icon:Icon})=><button key={view} type="button" className="d27-top-link" onClick={()=>view==="blackmail"?navigateToSection("blackmail","report"):navigate(view as ViewId)} aria-current={activeView===view?"page":undefined}><Icon aria-hidden/>{label}</button>)}
+          {([{view:"dashboard",label:"الرئيسية",icon:Home},{view:"ai",label:"المساعد الذكي",icon:Headset},{view:"blackmail",label:"بلاغ ابتزاز",icon:ShieldAlert},{view:"track",label:"متابعة بلاغ",icon:ClipboardList}] as const).map(({view,label,icon:Icon})=><button key={view} type="button" className="d27-top-link" onClick={()=>view==="blackmail"?navigateToSection("blackmail","report"):view==="ai"?openPrimaryAssistant(navigate):navigate(view as ViewId)} aria-current={activeView===view?"page":undefined}><Icon aria-hidden/>{label}</button>)}
           <button type="button" className="d27-top-link" onClick={()=>setAboutOpen(true)}><Info aria-hidden/>عن درعك</button>
         </nav>
         <div className="d27-header-actions">
