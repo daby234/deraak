@@ -2,7 +2,7 @@
 
 /**
  * الرئيسية — GHOST PROTOCOL: مركز القيادة السيبرانية (شبح هندسي أبيض +
- * رادار 360° + شبكة إلكترونية + مسح ضوئي)، واجهة طرفية DERAAK PHANTOM OS
+ * رادار 360° + شبكة إلكترونية + مسح ضوئي)، واجهة طرفية DERAAK OS
  * بأوامر محلية آمنة (help/status/clear/version) مربوطة بالبيانات الحقيقية
  * فقط، وشبكة وحدات سيبرانية تنقل إلى الأقسام الفعلية كلها.
  *
@@ -41,7 +41,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useShell } from "@/components/shell/shell-context";
 import { useOnline } from "@/components/shell/use-online";
 import { APP_VERSION } from "@/components/shell/nav-config";
-import { PhantomHome } from "./phantom-home";
+import { ModernHome } from "./modern-home";
 import { HELP_STAGES } from "@/components/assistant/assistant-section";
 import { VERDICT_META } from "@/lib/constants";
 
@@ -116,7 +116,7 @@ const GHOST_MODULES: Array<{
     | "track";
 }> = [
   { unit: "M-01", en: "URL INTELLIGENCE", ar: "استخبارات الروابط", desc: "فحص الروابط والأرقام والرسائل المشبوهة فوراً", icon: Crosshair, view: "check" },
-  { unit: "M-02", en: "GHOST AI", ar: "ذكاء الشبح", desc: "المساعد الذكي وكاشف التهديدات ومحلل الابتزاز", icon: BrainCircuit, view: "ai" },
+  { unit: "M-02", en: "DERAAK AI", ar: "المساعد الذكي", desc: "المساعد الذكي وكاشف التهديدات ومحلل الابتزاز", icon: BrainCircuit, view: "ai" },
   { unit: "M-03", en: "THREAT RADAR", ar: "رادار التهديدات", desc: "مركز العمليات: إحصاءات الفحص والتهديدات المرصودة", icon: Radar, view: "stats" },
   { unit: "M-04", en: "SECURITY REPORTS", ar: "تقارير أمنية", desc: "بلاغات المجتمع وتحذيرات الفخاخ الموثقة", icon: Megaphone, view: "reports" },
   { unit: "M-05", en: "EVIDENCE VAULT", ar: "خزانة الأدلة", desc: "حفظ الأدلة بمفتاح جهازك وحدك — تشفير محلي", icon: FolderLock, view: "vault" },
@@ -127,7 +127,7 @@ const GHOST_MODULES: Array<{
   { unit: "M-10", en: "INCIDENT TRACKING", ar: "تتبع الحوادث", desc: "متابعة بلاغك بالرقم المرجعي ورمز التتبع", icon: ClipboardList, view: "track" },
 ];
 
-/* ===== الطرفية — DERAAK PHANTOM OS: عرض محلي آمن بلا أي تنفيذ فعلي ===== */
+/* ===== الطرفية — DERAAK OS: عرض محلي آمن بلا أي تنفيذ فعلي ===== */
 
 type TermKind = "boot" | "cmd" | "ok" | "info" | "err";
 interface TermLine {
@@ -136,7 +136,7 @@ interface TermLine {
 }
 
 const BOOT_LINES: TermLine[] = [
-  { text: "DERAAK PHANTOM OS", kind: "boot" },
+  { text: "DERAAK OS", kind: "boot" },
   { text: "> Initializing interface...", kind: "boot" },
   { text: "> Loading security modules...", kind: "boot" },
   { text: "> Checking system status...", kind: "boot" },
@@ -211,7 +211,7 @@ function GhostTerminal({
       setLines((prev) => [
         ...prev,
         echo,
-        { text: `DERAAK PHANTOM / ELITE ${APP_VERSION} — واجهة العرض الحالية`, kind: "ok" },
+        { text: `DERAAK ${APP_VERSION} — واجهة العرض الحالية`, kind: "ok" },
       ]);
       return;
     }
@@ -258,7 +258,7 @@ function GhostTerminal({
           <span className="size-2.5 rounded-full bg-emerald-400/70" />
         </span>
         <span className="font-mono text-[10px] font-bold tracking-[0.25em] text-muted-foreground">
-          DERAAK PHANTOM OS — TERMINAL
+          DERAAK OS — TERMINAL
         </span>
         <span className="size-2.5" aria-hidden />
       </div>
@@ -351,8 +351,8 @@ export function DashboardView() {
   const modules = useMemo(() => GHOST_MODULES, []);
 
   return (
-    <div className="mx-auto w-full max-w-[1000px] px-3 sm:px-6">
-      <PhantomHome serverReady={!!stats && !statsError} serverFailed={statsError} />
+    <div className="mx-auto w-full max-w-[1220px] px-3 sm:px-5">
+      <ModernHome stats={stats} statsLoading={statsLoading} statsError={statsError} onStat={()=>openStat("total")} />
       {/* ===== إشعار المنصة التجريبية — صادق وغير مخيف ===== */}
       <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-400/35 bg-amber-400/8 px-4 py-3" role="note">
         <Info className="mt-0.5 size-4 shrink-0 text-amber-400" aria-hidden />
@@ -362,9 +362,9 @@ export function DashboardView() {
         </p>
       </div>
 
-      <details className="phantom-extras">
+      <details className="d27-extras">
         <summary>المزيد من الأدوات والإحصاءات</summary>
-      {/* ===== الطرفية — DERAAK PHANTOM OS ===== */}
+      {/* ===== الطرفية — DERAAK OS ===== */}
       <section aria-label="طرفية النظام" className="mt-5">
         <GhostTerminal stats={stats} statsLoading={statsLoading} online={online} />
       </section>

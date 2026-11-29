@@ -1,5 +1,5 @@
 {
-  "name": "DERAAK | GHOST PROTOCOL — فاحص الروابط والأرقام المشبوهة",
+  "name": "درعك | DERAAK 2027",
   "short_name": "DERAAK",
   "description": "منصة مساندة ضحايا الابتزاز الإلكتروني — إرشاد وفحص وتحليل وتجهيز بلاغ آمن",
   "lang": "ar",
@@ -7,10 +7,16 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#090b10",
-  "theme_color": "#090b10",
+  "orientation": "any",
+  "background_color": "#050B18",
+  "theme_color": "#050B18",
   "icons": [
+    {
+      "src": "/icons/deraak-2027.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
     {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",

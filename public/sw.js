@@ -5,7 +5,7 @@
  *   الأنيقة التي تتحقق تلقائياً كل 5 ثوانٍ وتعيد الفتح بمجرد عودة الخادم
  * - واجهات API وHMR تمر عبر الشبكة دائماً (بدون كاش)
  */
-const CACHE = "deraak-static-v362-phantom";
+const CACHE = "deraak-static-v370-modern";
 const STATIC_PREFIXES = ["/_next/static/", "/icons/", "/manifest.json"];
 const PRECACHE = ["/offline.html"];
 

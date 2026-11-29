@@ -98,6 +98,12 @@ export function CheckerTabs() {
     return () => window.removeEventListener("deraak:scan-prefill", onPrefill);
   }, []);
 
+  // A dashboard shortcut selects the real scanner tab without altering its saved inputs.
+  useEffect(()=>{
+    function select(e:Event){const k=(e as CustomEvent<{kind?:ScanKind}>).detail?.kind;if(k==="url"||k==="phone"||k==="message"){setKind(k);setResult(null)}}
+    window.addEventListener("deraak:scan-select",select);
+    return ()=>window.removeEventListener("deraak:scan-select",select);
+  },[]);
   const value = values[kind];
   const active = KINDS.find((k) => k.value === kind)!;
 

@@ -169,15 +169,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <ShellContext.Provider value={ctxValue}>
-      <div className="min-h-screen bg-[#030f1d]">
+      <div className="d27-shell">
         {/* عمود المحتوى الوحيد — عرض كامل بلا سايدبار ولا أعمدة */}
         <div className="flex min-h-screen flex-col">
           <AppHeader />
           {/* pb-40: مساحة أسفل الشريط السفلي الجديد (60px + الزر المرتفع + safe-area) بلا تداخل */}
-          <main className="flex-1 pb-40">{children}</main>
+          <main className="d27-main">{children}</main>
           <SiteFooter />
           {/* فاصل أسفل التذييل — يبقي نهاية الصفحة فوق الشريط السفلي الثابت عند أقصى تمرير */}
-          <div aria-hidden className="h-24" />
+          <div aria-hidden className="d27-bottom-spacer" />
         </div>
 
         {/* شريط التنقل السفلي الثابت — دائم على كل المقاسات */}

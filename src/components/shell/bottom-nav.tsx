@@ -20,10 +20,10 @@ import { useEffect, useMemo, useState } from "react";
 import {
   BadgeCheck,
   BookOpen,
-  ShieldCheck,
+  LayoutGrid,
+  Menu,
   ChevronLeft,
   ClipboardList,
-  Crosshair,
   Headset,
   Home,
   LogIn,
@@ -33,7 +33,6 @@ import {
   ShieldAlert,
   ShieldPlus,
   Sparkles,
-  TerminalSquare,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -59,17 +58,6 @@ import { APP_VERSION, navItemForView, type ViewId } from "./nav-config";
 import { MySavedReports } from "@/components/reports/mine-panels";
 
 /** المشاهد التي تُضاء عبر عنصر «المزيد» في الشريط */
-const MORE_VIEWS: ViewId[] = [
-  "tools",
-  "tips",
-  "reports",
-  "advanced",
-  "social-verify",
-  "accounts",
-  "ai",
-  "vault",
-  "help",
-];
 
 /**
  * المشاهد الثانوية المحفوظة داخل لوحة «المزيد» — كلها بروابطها القديمة.
@@ -91,17 +79,11 @@ const EXTRA_VIEWS: ViewId[] = [
  * الرئيسية • الفحص • GHOST AI (الزر المركزي المرتفع) • النظام • الإعدادات.
  * «تقديم بلاغ» و«بلاغاتي» نُقلتا إلى صدر لوحة «النظام» — بلا فقدان لأي مسار.
  */
-const BAR_ITEMS: Array<{
-  key: string;
-  label: string;
-  icon: LucideIcon;
-  kind: "home" | "check" | "threats" | "system" | "settings";
-}> = [
-  { key: "home", label: "الرئيسية", icon: Home, kind: "home" },
-  { key: "check", label: "الفحص", icon: Crosshair, kind: "check" },
-  { key: "threats", label: "التهديدات", icon: ShieldCheck, kind: "threats" },
-  { key: "system", label: "النظام", icon: TerminalSquare, kind: "system" },
-  { key: "settings", label: "الإعدادات", icon: Settings, kind: "settings" },
+const BAR_ITEMS: Array<{key:string;label:string;icon:LucideIcon;kind:"home"|"tools"|"help"|"system"}> = [
+  {key:"home",label:"الرئيسية",icon:Home,kind:"home"},
+  {key:"tools",label:"الخدمات",icon:LayoutGrid,kind:"tools"},
+  {key:"help",label:"المساعدة",icon:Headset,kind:"help"},
+  {key:"system",label:"المزيد",icon:Menu,kind:"system"},
 ];
 
 /**
@@ -170,15 +152,20 @@ export function BottomNav() {
   const [mineOpen, setMineOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const online = useOnline();
-  useEffect(() => { const open = () => setMoreOpen(true); window.addEventListener("deraak:system-menu", open); return () => window.removeEventListener("deraak:system-menu", open); }, []);
+  useEffect(() => {
+    const open = () => setMoreOpen(true);
+    const report = () => setReportOpen(true);
+    window.addEventListener("deraak:system-menu",open);
+    window.addEventListener("deraak:report-menu",report);
+    return () => {window.removeEventListener("deraak:system-menu",open);window.removeEventListener("deraak:report-menu",report)};
+  },[]);
 
   const extras = useMemo(() => EXTRA_VIEWS.map((v) => navItemForView(v)), []);
 
   const isHome = activeView === "dashboard";
-  const isCheck = activeView === "check";
-  const isThreats = activeView === "stats";
-  const isSettings = activeView === "settings";
-  const isSystem = MORE_VIEWS.includes(activeView);
+  const isHelp = activeView === "help";
+  const isTools = (["tools","check","advanced","social-verify","accounts","ai","vault","stats"] as ViewId[]).includes(activeView);
+  const isSystem = !isHome&&!isHelp&&!isTools;
 
   function openView(view: ViewId) {
     setMoreOpen(false);
@@ -217,32 +204,12 @@ export function BottomNav() {
   }
 
   function barAction(kind: (typeof BAR_ITEMS)[number]["kind"]) {
-    switch (kind) {
-      case "home":
-        return navigate("dashboard");
-      case "check":
-        return navigate("check");
-      case "threats":
-        return navigate("stats");
-      case "system":
-        return setMoreOpen(true);
-      case "settings":
-        return navigate("settings");
-    }
+    switch(kind){case "home":return navigate("dashboard");case "tools":return navigate("tools");case "help":return navigate("help");case "system":return setMoreOpen(true)}
   }
-
-  return (
-    <>
-      <nav aria-label="التنقل الرئيسي السفلي" dir="ltr" className="bottom-nav-enter fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(env(safe-area-inset-bottom),0.625rem)] sm:px-6">
-        <div className="phantom-nav-wrap">
-          {BAR_ITEMS.map(item=>{
-            const Icon=item.icon;
-            const active=(item.kind==="home"&&isHome)||(item.kind==="check"&&isCheck)||(item.kind==="threats"&&isThreats)||(item.kind==="system"&&isSystem)||(item.kind==="settings"&&isSettings);
-            return <button key={item.key} type="button" className="phantom-nav-button" onClick={()=>barAction(item.kind)} aria-current={active?"page":undefined}><Icon aria-hidden/><span dir="rtl">{item.label}</span></button>;
-          })}
-        </div>
-      </nav>
-
+  return (<>
+    <nav className="d27-bottom" dir="rtl" aria-label="التنقل السفلي"><div className="d27-bottom-inner">
+      {BAR_ITEMS.map(({key,label,icon:Icon,kind})=><button key={key} type="button" className="d27-bottom-item" onClick={()=>barAction(kind)} aria-current={(kind==="home"&&isHome)||(kind==="tools"&&isTools)||(kind==="help"&&isHelp)||(kind==="system"&&isSystem)?"page":undefined}><Icon aria-hidden/><span>{label}</span></button>)}
+    </div></nav>
       {/* نافذة «تقديم بلاغ» — اختيار نوع البلاغ، كلا التدفقين القائمان كما هما */}
       <Dialog open={reportOpen} onOpenChange={setReportOpen}>
         <DialogContent className="max-w-sm rounded-2xl border-primary/30 bg-[#0c0f16]">

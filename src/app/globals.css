@@ -88,18 +88,18 @@
   --color-violet-400: #9aacc7;
   --color-violet-500: #7d90b0;
   --color-violet-600: #5a6d8f;
-  --color-cyan-100: #eef4ff;
-  --color-cyan-200: #d6e2f5;
-  --color-cyan-300: #b9c8e0;
-  --color-cyan-400: #9aacc7;
-  --color-cyan-500: #7d90b0;
-  --color-cyan-600: #5a6d8f;
-  --color-teal-100: #eef4ff;
-  --color-teal-200: #d6e2f5;
-  --color-teal-300: #b9c8e0;
-  --color-teal-400: #9aacc7;
-  --color-teal-500: #7d90b0;
-  --color-teal-600: #5a6d8f;
+  --color-cyan-100: #d0faf9;
+  --color-cyan-200: #a6eff0;
+  --color-cyan-300: #71e1e5;
+  --color-cyan-400: #00d4d8;
+  --color-cyan-500: #00b7bb;
+  --color-cyan-600: #07989e;
+  --color-teal-100: #d0faf9;
+  --color-teal-200: #a6eff0;
+  --color-teal-300: #71e1e5;
+  --color-teal-400: #00d4d8;
+  --color-teal-500: #00b7bb;
+  --color-teal-600: #07989e;
 
   /* محايدات موحّدة — الثانوي #9AACC7 والحدود #293C58 */
   --color-slate-300: #b8c5d9;
@@ -112,39 +112,39 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  /* GHOST PROTOCOL — كحلي عميق وأبيض تكتيكي */
-  --background: #050c1c;
-  --foreground: #f4f7ff;
-  --card: #101d32;
-  --card-foreground: #f4f7ff;
-  --popover: #0b1629;
-  --popover-foreground: #f4f7ff;
-  --primary: #f4f7ff;
-  --primary-foreground: #050c1c;
-  --secondary: #0b1629;
-  --secondary-foreground: #f4f7ff;
-  --muted: #0b1629;
-  --muted-foreground: #9aacc7;
-  --accent: #1b3555;
-  --accent-foreground: #f4f7ff;
+  --radius: 0.875rem;
+  /* DERAAK 2027 */
+  --background: #050B18;
+  --foreground: #F6F9FF;
+  --card: #0D192B;
+  --card-foreground: #F6F9FF;
+  --popover: #0A1424;
+  --popover-foreground: #F6F9FF;
+  --primary: #00D4D8;
+  --primary-foreground: #050B18;
+  --secondary: #0A1424;
+  --secondary-foreground: #F6F9FF;
+  --muted: #0A1424;
+  --muted-foreground: #9AADC4;
+  --accent: #123047;
+  --accent-foreground: #F6F9FF;
   --destructive: #e5484d;
-  --border: rgb(41 60 88 / 72%);
-  --input: rgb(41 60 88 / 85%);
-  --ring: #f4f7ff;
-  --chart-1: #f4f7ff;
+  --border: rgb(76 112 148 / 28%);
+  --input: rgb(76 112 148 / 40%);
+  --ring: #00D4D8;
+  --chart-1: #00D4D8;
   --chart-2: #36b37e;
   --chart-3: #e5484d;
   --chart-4: #d9a94e;
-  --chart-5: #9aacc7;
-  --sidebar: #0b1629;
-  --sidebar-foreground: #f4f7ff;
-  --sidebar-primary: #f4f7ff;
-  --sidebar-primary-foreground: #050c1c;
-  --sidebar-accent: #1b3555;
-  --sidebar-accent-foreground: #f4f7ff;
-  --sidebar-border: rgb(41 60 88 / 72%);
-  --sidebar-ring: #f4f7ff;
+  --chart-5: #9AADC4;
+  --sidebar: #0A1424;
+  --sidebar-foreground: #F6F9FF;
+  --sidebar-primary: #00D4D8;
+  --sidebar-primary-foreground: #050B18;
+  --sidebar-accent: #123047;
+  --sidebar-accent-foreground: #F6F9FF;
+  --sidebar-border: rgb(76 112 148 / 28%);
+  --sidebar-ring: #00D4D8;
 }
 
 @layer base {

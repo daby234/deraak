@@ -1,20 +1,21 @@
 import { APP_VERSION_NUM } from "@/lib/version";
 import type { Metadata, Viewport } from "next";
-import { Cairo } from "next/font/google";
+import { Tajawal } from "next/font/google";
 import "./globals.css";
-import "./phantom.css";
+import "./modern.css";
 import { Toaster } from "@/components/ui/sonner";
 import { SWRegister } from "@/components/pwa/sw-register";
 import { ConnectionMonitor } from "@/components/pwa/connection-monitor";
 import { UpdateNotice } from "@/components/pwa/update-notice";
 
-const cairo = Cairo({
+const cairo = Tajawal({
+  weight: ["400","500","700","800","900"],
   variable: "--font-cairo",
   subsets: ["arabic", "latin"],
 });
 
 export const metadata: Metadata = {
-  title: "DERAAK | PHANTOM / ELITE — فاحص الروابط والأرقام المشبوهة",
+  title: "DERAAK | درعك 2027 — فاحص الروابط والأرقام المشبوهة",
   description:
     "تطبيق حماية من الانتحال وسرقة البيانات: افحص الروابط الملغومة والأرقام المشبوهة ورسائل النصب قبل أن تقع في الفخ، وأبلغ عنها لتحمي غيرك.",
   keywords: ["حماية", "تصيد", "نصب", "روابط ملغومة", "أرقام مشبوهة", "انتحال", "أمن رقمي"],
@@ -22,6 +23,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
   icons: {
     icon: [
+      { url: "/icons/deraak-2027.svg", type: "image/svg+xml" },
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
@@ -45,7 +47,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#030f1d",
+  themeColor: "#050B18",
 };
 
 /**

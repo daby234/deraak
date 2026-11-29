@@ -30,9 +30,9 @@ export async function GET(req: Request) {
   return NextResponse.json(
     {
       app: "deraak",
-      version: APP_VERSION_NUM, // v3.6.2 — من المصدر الواحد
-      buildTime: "2026-11-29T19:20:00Z",
-      changelog: "v3.6.2 — PHANTOM / ELITE: هوية جديدة للصفحة الرئيسية والتنقل، مع الإبقاء على أدوات الحماية وقاعدة البيانات، وتحديث آلية اكتشاف النسخة.",
+      version: APP_VERSION_NUM, // v3.7.0 — من المصدر الواحد
+      buildTime: "2026-11-29T19:30:00Z",
+      changelog: "v3.7.0 — DERAAK 2027: تصميم كحلي وتروازي جديد، خدمات مباشرة، وتنقل متجاوب مع الحفاظ على وظائف الحماية.",
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );

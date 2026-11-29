@@ -12,7 +12,10 @@
  */
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Bell, BellRing, Hexagon, Menu, ScanSearch } from "lucide-react";
+import { Bell, BellRing, Menu, ScanSearch, Home, LayoutGrid, ClipboardList, Headset, Info, UserRound } from "lucide-react";
+import { CyberShieldLogo } from "@/components/shield-logo";
+import { useAuth } from "@/components/auth/auth-provider";
+import type { ViewId } from "./nav-config";
 import { OwnerModal } from "@/components/owner/owner-modal";
 import { useOwnerGesture } from "@/components/owner/use-owner-gesture";
 import {
@@ -35,27 +38,10 @@ function detectKind(raw: string): "url" | "phone" | "message" {
   return "message";
 }
 
-/** ساعة HUD حية — UTC بصيغة رقمية ثابتة العرض */
-function useUtcClock(): string {
-  const [now, setNow] = useState("--:--:--");
-  useEffect(() => {
-    const tick = () => {
-      const d = new Date();
-      setNow(
-        [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()]
-          .map((n) => String(n).padStart(2, "0"))
-          .join(":")
-      );
-    };
-    tick();
-    const t = window.setInterval(tick, 1000);
-    return () => window.clearInterval(t);
-  }, []);
-  return now;
-}
-
 export function AppHeader() {
   const { navigate, activeView } = useShell();
+  const {status} = useAuth();
+  const [aboutOpen,setAboutOpen]=useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   // بوابة المالك v3.3.9 — خمس نقرات متتالية على الشعار (ضمن 4 ثوانٍ) تفتح
@@ -82,7 +68,6 @@ export function AppHeader() {
   // بيانات الإشعارات — كلها من النظام الحالي: الاتصال من المتصفح، والإصدار
   // الحي من /api/version (نفس مصدر مراقب التحديث) مع مقارنة النسخة المعروضة.
   const online = useOnline();
-  const utc = useUtcClock();
   const [notifOpen, setNotifOpen] = useState(false);
   const [liveVersion, setLiveVersion] = useState<string | null>(null);
   const [serverReachable, setServerReachable] = useState<boolean | null>(null);
@@ -122,30 +107,20 @@ export function AppHeader() {
   }
 
   return (
-    <header ref={headerRef} className="phantom-header sticky top-0 z-30">
-      <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-2 px-3 sm:px-6">
-        <div className="phantom-header-inner" dir="ltr">
-          <div className="phantom-header-left">
-            <button type="button" className="phantom-square relative" aria-label="إشعارات النظام" onClick={()=>setNotifOpen(true)}>
-              {updateAvailable ? <BellRing aria-hidden/> : <Bell aria-hidden/>}
-              {updateAvailable && <span className="absolute right-2 top-2 size-2 rounded-full bg-sky-300" aria-hidden/>}
-            </button>
-            <button type="button" className="phantom-square" aria-label="قائمة النظام" aria-haspopup="dialog" onClick={()=>window.dispatchEvent(new Event("deraak:system-menu"))}><Menu aria-hidden/></button>
-          </div>
-          <button type="button" className="phantom-brand" onClick={()=>{handleLogoTap();navigate("dashboard")}} aria-label="DERAAK — العودة إلى الرئيسية"><span className="phantom-word">DERAAK</span><span className="phantom-subtitle">PHANTOM / ELITE</span></button>
-          <div className="phantom-header-right"><button type="button" className="phantom-square" aria-label="الحساب والإعدادات" onClick={()=>navigate("settings")}><Hexagon aria-hidden/></button></div>
+    <header ref={headerRef} className="d27-header">
+      <div className="d27-header-inner">
+        <button type="button" className="d27-brand" onClick={()=>{handleLogoTap();navigate("dashboard")}} aria-label="درعك — الرئيسية"><CyberShieldLogo/><span className="d27-brand-word"><b>درعك</b><small>DERAAK</small></span></button>
+        <nav className="d27-desktop-nav" aria-label="التنقل الرئيسي">
+          {([{view:"dashboard",label:"الرئيسية",icon:Home},{view:"tools",label:"الخدمات",icon:LayoutGrid},{view:"reports",label:"البلاغات",icon:ClipboardList},{view:"help",label:"المساعدة",icon:Headset}] as const).map(({view,label,icon:Icon})=><button key={view} type="button" className="d27-top-link" onClick={()=>navigate(view as ViewId)} aria-current={activeView===view?"page":undefined}><Icon aria-hidden/>{label}</button>)}
+          <button type="button" className="d27-top-link" onClick={()=>setAboutOpen(true)}><Info aria-hidden/>عن درعك</button>
+        </nav>
+        <div className="d27-header-actions">
+          <button type="button" className="d27-icon-button" onClick={()=>setNotifOpen(true)} aria-label="إشعارات النظام">{updateAvailable?<BellRing aria-hidden/>:<Bell aria-hidden/>}</button>
+          <button type="button" className="d27-account" onClick={()=>navigate(status==="authed"?"settings":"auth")}><UserRound aria-hidden/>{status==="authed"?"حسابي":"دخول"}</button>
+          <button type="button" className="d27-icon-button" aria-label="المزيد من الخدمات" aria-haspopup="dialog" onClick={()=>window.dispatchEvent(new Event("deraak:system-menu"))}><Menu aria-hidden/></button>
         </div>
-        {activeView !== "dashboard" && <>
-        {/* شريط HUD دقيق — كل قيمته حية من النظام */}
-        <div className="flex items-center justify-between gap-2 font-mono text-[10px] tracking-wider text-muted-foreground" dir="ltr" aria-hidden>
-          <span className="flex items-center gap-1.5">
-            <span className={`inline-block size-1.5 rounded-full ${online ? "bg-emerald-400 ghost-dot" : "bg-red-400"}`} />
-            {online ? "ONLINE" : "OFFLINE"}
-          </span>
-          <span>{APP_VERSION}</span>
-          <span>{utc} UTC</span>
-        </div>
-
+      </div>
+      {activeView !== "dashboard" && <div className="d27-header-search">
         {/* حقل الفحص الفوري — صندوق بإطار كحلي وتركيز أبيض */}
         <form onSubmit={handleScan} className="w-full" role="search">
           <div className="group relative">
@@ -166,9 +141,11 @@ export function AppHeader() {
             />
           </div>
         </form>
-        </>}
-        <OwnerModal open={ownerGateOpen} onClose={closeOwnerGate} />
-      </div>
+      </div>}
+      <OwnerModal open={ownerGateOpen} onClose={closeOwnerGate} />
+      <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
+        <DialogContent><DialogHeader><DialogTitle>عن درعك</DialogTitle><DialogDescription>منصة مساندة وإرشاد رقمي</DialogDescription></DialogHeader><p className="text-sm leading-loose text-muted-foreground">درعك يساعدك في التعامل مع الابتزاز الإلكتروني وفحص مؤشرات الاحتيال والروابط والرسائل المشبوهة. المنصة تجريبية وليست جهة طوارئ أو جهة إنفاذ قانون. لا تشارك كلمات المرور أو رموز التحقق.</p><button type="button" className="btn-gold rounded-xl py-3 font-bold" onClick={()=>{setAboutOpen(false);navigate("tips")}}>التوعية الرقمية</button></DialogContent>
+      </Dialog>
 
       {/* لوحة الإشعارات — بيانات النظام الحقيقية فقط، بلا أخبار ملفقة */}
       <Dialog open={notifOpen} onOpenChange={setNotifOpen}>
