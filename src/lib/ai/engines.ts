@@ -680,7 +680,7 @@ export interface AnalysisWeakness {
 
 export interface SecurityAnalysisOutcome {
   mode: AiMode;
-  /** المحرك الذي أجاب فعلاً — zai أو openai أو local (قاعدة المعرفة المحلية) */
+  /** المحرك الذي أجاب فعلاً — openai أو local (قاعدة المعرفة المحلية) */
   engine: EngineUsed | "local";
   /** ملاحظة صادقة اختيارية (مثل: مفتاح OpenAI غير مضبوط — استُخدم المحرك المحلي) */
   note?: string;
@@ -846,7 +846,7 @@ export interface IncidentPhase {
 
 export interface IncidentPlanOutcome {
   mode: AiMode;
-  /** المحرك الذي أجاب فعلاً — zai أو openai أو local (قاعدة المعرفة المحلية) */
+  /** المحرك الذي أجاب فعلاً — openai أو local (قاعدة المعرفة المحلية) */
   engine: EngineUsed | "local";
   /** ملاحظة صادقة اختيارية عند عدم توفر المحرك المطلوب */
   note?: string;
@@ -1002,7 +1002,7 @@ export async function runIncidentPlan(
 
 export interface ThreatIntelOutcome {
   mode: AiMode;
-  /** المحرك الذي أجاب فعلاً — zai أو openai أو local (قاعدة المعرفة المحلية) */
+  /** المحرك الذي أجاب فعلاً — openai أو local (قاعدة المعرفة المحلية) */
   engine: EngineUsed | "local";
   /** ملاحظة صادقة اختيارية عند عدم توفر المحرك المطلوب */
   note?: string;

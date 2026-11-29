@@ -594,7 +594,7 @@ export async function analyzeCyberCase(
   if (!res) {
     recordAiReject("agent", "external-failed");
     recordAiCall("agent", { mode: "local" });
-    return { ...outcome, note: "تعذر الإثراء الخارجي — النتيجة قواعد محلية صادقة (بلا ادعاء ذكاء)" };
+    return { ...outcome, ...(opts?.engine !== "openai" ? { privacyLocal: true, inferences: outcome.inferences.filter(s => !s.includes("أنت وافقت على إرسال نصّك")) } : {}), note: "الإثراء الخارجي غير متاح أو لم يُختر — النتيجة من قواعد درعك المحلية" };
   }
   recordAiCall("agent", { mode: "ai" });
 

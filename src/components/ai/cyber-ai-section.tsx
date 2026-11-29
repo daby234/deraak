@@ -70,7 +70,8 @@ export function CyberAiSection() {
     const raf = requestAnimationFrame(() => {
       try {
         const saved = localStorage.getItem(ENGINE_STORAGE_KEY);
-        if (saved === "auto" || saved === "zai" || saved === "openai") setEngine(saved);
+        if (saved === "auto" || saved === "openai") setEngine(saved);
+        else if (saved === "zai") localStorage.setItem(ENGINE_STORAGE_KEY, "auto");
       } catch {}
     });
     return () => cancelAnimationFrame(raf);
@@ -130,8 +131,7 @@ export function CyberAiSection() {
         <div className="mt-4 rounded-xl border border-border/70 bg-background/50 p-3">
           <EngineSelector value={engine} onChange={chooseEngine} />
           <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-            «تلقائي» يستخدم محرك المنصة المدمج أولاً ثم يجرّب OpenAI إن تعذر. اختيار OpenAI يعمل فقط حين يكون مفتاح
-            OPENAI_API_KEY مضبوطاً على الخادم — وإلا ستُنجز الأداة النتيجة بالمحرك المتاح مع إعلان ذلك بصدق في شارة النتيجة.
+            المحرك المحلي مجاني وافتراضي، وQwen اختياري داخل المحادثة. OpenAI اختياري فقط عند اختيار المستخدم وموافقته وتوفر المفتاح؛ لا انتقال تلقائياً إلى خدمة مدفوعة.
           </p>
         </div>
       </motion.div>

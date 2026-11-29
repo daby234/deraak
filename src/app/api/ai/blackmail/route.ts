@@ -98,8 +98,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    const outcome = await runBlackmailAnalysis({ text, files, externalAllowed: parsed.data.consent });
-    const visionCount = files.filter((f) => f.mime.startsWith("image/")).length;
+    if (files.some(f => f.mime.startsWith("image/"))) {
+      recordAiReject("blackmail", "validation");
+      return bad("قراءة الصور غير متاحة حالياً — انسخ نص الرسائل أو أرفق ملفاً نصياً. مرفقات البلاغات منفصلة عن التحليل.", 422);
+    }
+    const outcome = await runBlackmailAnalysis({ text, files, externalAllowed: false });
+    const visionCount = 0;
     recordAiCall("blackmail", { mode: outcome.mode, visionImages: visionCount, bytes: files.reduce((s, f) => s + Math.ceil((f.dataBase64.length * 3) / 4), 0) });
     return NextResponse.json(outcome);
   } catch (e) {

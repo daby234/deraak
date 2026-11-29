@@ -393,13 +393,31 @@ test("browser enrichment accepts educational followups but does not expose actua
   assert.ok(first.browserPrompt);
   const follow = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟"), assistant(first.reply), user("هات مثال")]);
   assert.match(follow.browserPrompt, /مثالاً تعليمياً/);
-  assert.equal(follow.reply, first.reply);
+  assert.notEqual(follow.reply, first.reply);
+  assert.match(follow.reply, /مثال/);
+  const summary = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟"), assistant(first.reply), user("اختصر")]);
+  assert.ok(summary.reply.length < first.reply.length);
+  assert.match(summary.browserPrompt, /لخّص/);
   const raw = await publicDialogue([user("كيف أحمي حسابي من الاختراق؟ secret-123-example")]);
   assert.equal(raw.browserPrompt, first.browserPrompt);
   const emergency = await publicDialogue([user("حسابي انسرق ايش اعمل"), assistant("هل تستطيع الدخول؟"), user("هات مثال")]);
   assert.equal(emergency.browserPrompt, undefined);
   const physical = await publicDialogue([user("واحد يهددني بالقتل"), assistant("هل أنت آمن؟"), user("كيف أحمي حسابي من الاختراق؟")]);
   assert.equal(physical.browserPrompt, undefined);
+});
+test("neutral greetings and acknowledgements do not block safe browser education", async () => {
+  const greeting = [user("السلام عليكم"), assistant("أهلاً")];
+  const first = await publicDialogue([...greeting, user("ما هو التحقق بخطوتين؟")]);
+  assert.ok(first.browserPrompt);
+  assert.equal(first.educationalPrompt, undefined);
+  const follow = await publicDialogue([...greeting, user("ما هو التحقق بخطوتين؟"), assistant(first.reply), user("تمام"), assistant("أهلاً"), user("هات مثال")]);
+  assert.match(follow.reply, /مثال/);
+  assert.match(follow.browserPrompt, /مثالاً تعليمياً/);
+  assert.notEqual(follow.reply, first.reply);
+  const unclear = await publicDialogue([user("عندي سؤال خاص"), assistant("تفضل"), user("ما هو التحقق بخطوتين؟")]);
+  assert.equal(unclear.browserPrompt, undefined);
+  const incident = await publicDialogue([user("حسابي انسرق ايش اعمل"), assistant("هل تستطيع الدخول؟"), user("تمام"), assistant("ما اسم المنصة؟"), user("ما هو التحقق بخطوتين؟")]);
+  assert.equal(incident.browserPrompt, undefined);
 });
 test("browser education output is optional and filters empty, unsafe or non-Arabic content", () => {
   const source = readFileSync(new URL("../src/lib/ai/browser-education.ts", import.meta.url), "utf8");
@@ -412,4 +430,29 @@ test("browser education output is optional and filters empty, unsafe or non-Arab
   assert.equal(clean("This is a long English explanation without Arabic text."), null);
   assert.equal(clean("للحماية افتح الرابط https://example.com وأدخل البيانات."), null);
   assert.equal(clean("أرسل لي رمز التحقق ثم سأساعدك في تأمين الحساب."), null);
+});
+
+test("retired provider has no SDK, never makes a call, and cannot fall back to paid text", async () => {
+  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"));
+  assert.equal(manifest.dependencies["z-ai-web-dev-sdk"], undefined);
+  assert.equal(lock.packages["node_modules/z-ai-web-dev-sdk"], undefined);
+  assert.equal(lock.packages[""].dependencies["z-ai-web-dev-sdk"], undefined);
+  const adapter = readFileSync(new URL("../src/lib/ai/zai.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(adapter, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  let externalCalls = 0;
+  const adapterModule = { exports: {} };
+  new Function("require", "module", "exports", compiled)(id => {
+    assert.equal(id, "@/lib/ai/openai");
+    return { openaiChatText: async () => { externalCalls++; return "test"; } };
+  }, adapterModule, adapterModule.exports);
+  const provider = adapterModule.exports;
+  const messages = [{role: "user", content: "synthetic test"}];
+  assert.equal(await provider.chatTextE(messages, 100, "auto"), null);
+  assert.equal(await provider.chatTextE(messages, 100, "zai"), null);
+  assert.equal(await provider.chatJson("system", "synthetic test"), null);
+  assert.equal(await provider.visionText("data:image/png;base64,test", "synthetic test"), null);
+  assert.equal(externalCalls, 0);
+  assert.deepEqual(await provider.chatTextE(messages, 100, "openai"), { text: "test", engine: "openai" });
+  assert.equal(externalCalls, 1);
 });
