@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkAiRateShared, type AiRateKind } from "@/lib/ai/rate-limit";
 import { ASSISTANT_SYSTEM } from "@/lib/ai/prompts";
-import { chatTextE, sanitizeText, invalidateZAI } from "@/lib/ai/zai";
+import { chatTextE, sanitizeText } from "@/lib/ai/zai";
 import { publicDialogue } from "@/lib/ai/public-dialogue";
 import { getIP } from "@/lib/auth/ip";
 import { recordAiCall, recordAiReject } from "@/lib/ai/metrics";
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
   // prompt may be returned for optional generation on the user's own device.
   // Never send a public incident transcript to an external service via this
   // route. Consent enables only a fixed, generic educational question.
-  const externalAllowed = !parsed.data.browserModel && parsed.data.consent && !!local.educationalPrompt;
+  const externalAllowed = !parsed.data.browserModel && parsed.data.engine === "openai" && parsed.data.consent && !!local.educationalPrompt;
   if (!externalAllowed) {
     recordAiCall("chat", { mode: "local" });
     return NextResponse.json({
@@ -99,7 +99,6 @@ export async function POST(request: Request) {
   }
 
   // المسار التجريبي — محرك قواعد محلي مع إعلان صادق يوضح سبب عدم توفر المطلوب
-  if (parsed.data.engine === "zai") invalidateZAI();
   recordAiCall("chat", { mode: "local" });
   const note =
     parsed.data.engine === "openai"

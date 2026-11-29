@@ -431,3 +431,28 @@ test("browser education output is optional and filters empty, unsafe or non-Arab
   assert.equal(clean("للحماية افتح الرابط https://example.com وأدخل البيانات."), null);
   assert.equal(clean("أرسل لي رمز التحقق ثم سأساعدك في تأمين الحساب."), null);
 });
+
+test("retired provider has no SDK, never makes a call, and cannot fall back to paid text", async () => {
+  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"));
+  assert.equal(manifest.dependencies["z-ai-web-dev-sdk"], undefined);
+  assert.equal(lock.packages["node_modules/z-ai-web-dev-sdk"], undefined);
+  assert.equal(lock.packages[""].dependencies["z-ai-web-dev-sdk"], undefined);
+  const adapter = readFileSync(new URL("../src/lib/ai/zai.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(adapter, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  let externalCalls = 0;
+  const adapterModule = { exports: {} };
+  new Function("require", "module", "exports", compiled)(id => {
+    assert.equal(id, "@/lib/ai/openai");
+    return { openaiChatText: async () => { externalCalls++; return "test"; } };
+  }, adapterModule, adapterModule.exports);
+  const provider = adapterModule.exports;
+  const messages = [{role: "user", content: "synthetic test"}];
+  assert.equal(await provider.chatTextE(messages, 100, "auto"), null);
+  assert.equal(await provider.chatTextE(messages, 100, "zai"), null);
+  assert.equal(await provider.chatJson("system", "synthetic test"), null);
+  assert.equal(await provider.visionText("data:image/png;base64,test", "synthetic test"), null);
+  assert.equal(externalCalls, 0);
+  assert.deepEqual(await provider.chatTextE(messages, 100, "openai"), { text: "test", engine: "openai" });
+  assert.equal(externalCalls, 1);
+});

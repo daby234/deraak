@@ -96,7 +96,7 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           engine,
-          consent: consent === true && !qwen.enabled,
+          consent: engine === "openai" && consent === true && !qwen.enabled,
           browserModel: qwen.enabled,
           messages: bounded.map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
         }),
@@ -254,7 +254,7 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
         {qwen.status === "error" && <p role="status" className="text-xs font-bold text-amber-200">{qwen.error} سيستمر المساعد المحلي دون انقطاع.</p>}
       </div>
 
-      {!qwen.enabled && consent === false && (
+      {engine === "openai" && !qwen.enabled && consent === false && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/5 px-3.5 py-3">
           <p className="text-[11px] font-bold leading-relaxed text-amber-200">
             وضع الخصوصية المحلي مفعّل — محادثتك لا تُرسل لأي خدمة خارجية، والتحليل السياقي من قواعد درعك المحلية.
@@ -265,7 +265,7 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
           </Button>
         </div>
       )}
-      {!qwen.enabled && consent === true && (
+      {engine === "openai" && !qwen.enabled && consent === true && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-2.5">
           <p className="text-[11px] font-bold leading-relaxed text-emerald-200/90">
             موافقتك تسمح بإرسال سؤال تعليمي عام ثابت فقط إلى النموذج الخارجي إن كان متاحاً. لا تُرسل نصوص محادثتك أو بلاغاتك عبر هذا المساعد؛ الحالات الشخصية محلية.

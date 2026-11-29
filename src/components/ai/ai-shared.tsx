@@ -32,13 +32,12 @@ export function ModeBadge({ mode, engine, className }: { mode: AiMode | undefine
 }
 
 export const ENGINE_STORAGE_KEY = "deraak-ai-engine";
-export type EngineChoice = "auto" | "zai" | "openai";
+export type EngineChoice = "auto" | "openai";
 
 /** محدد محرك الذكاء الاصطناعي — اختيار صادق يُحفظ محلياً على جهاز المستخدم */
 export function EngineSelector({ value, onChange }: { value: EngineChoice; onChange: (v: EngineChoice) => void }) {
   const opts: Array<{ id: EngineChoice; label: string; hint: string }> = [
-    { id: "auto", label: "تلقائي", hint: "z-ai أولاً ثم OpenAI إن تعذر" },
-    { id: "zai", label: "z-ai", hint: "محرك المنصة المدمج فقط" },
+    { id: "auto", label: "محلي — مجاني", hint: "قواعد درعك المحلية، دون استدعاء خارجي" },
     { id: "openai", label: "OpenAI GPT", hint: "يتطلب مفتاحاً مضبوطاً على الخادم" },
   ];
   return (

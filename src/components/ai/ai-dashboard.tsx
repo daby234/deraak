@@ -57,7 +57,7 @@ const TOOLS: Array<{ id: CyberAiTab; icon: React.ReactNode; title: string; desc:
     id: "analyzer",
     icon: <ShieldCheck className="size-6 text-cyan-300" aria-hidden />,
     title: "محلل الابتزاز",
-    desc: "الصق محادثة أو ارفع صورة — يستخرج مؤشرات الابتزاز والمعلومات المهمة ويجهّز مسودة بلاغ جاهزة للتقديم.",
+    desc: "الصق محادثة أو أرفق ملفاً نصياً — يستخرج مؤشرات الابتزاز ويجهّز مسودة بلاغ. قراءة الصور غير متاحة حالياً.",
     cta: "حلل رسائل المُبتزّ",
   },
   {
@@ -153,7 +153,7 @@ export function CyberAiDashboard({ onNavigate }: { onNavigate: (t: CyberAiTab) =
             </p>
           </div>
         </div>
-        {!statusLoading && <ModeBadge mode={status && status.overall !== "unavailable" ? "ai" : "local"} />}
+        {!statusLoading && <ModeBadge mode={status?.overall === "responding" ? "ai" : "local"} />}
       </motion.div>
 
       {/* الأدوات — قائمة عمودية بفواصل شعرية، بلا شبكة بطاقات */}
@@ -233,7 +233,7 @@ export function CyberAiDashboard({ onNavigate }: { onNavigate: (t: CyberAiTab) =
           </li>
           <li className="rounded-lg border border-border/60 bg-background/50 p-3">
             <span className="font-extrabold text-foreground">خصوصية بالتصميم:</span> المحادثات والتحليلات لا تُخزَّن
-            على الخادم، والصور المرفوعة تُحلل في الذاكرة لحظياً ثم تضيع — لا مسارات ولا عناوين عامة.
+            على الخادم، والملفات النصية تُحلل في الذاكرة لحظياً ثم تضيع — لا مسارات ولا عناوين عامة.
           </li>
           <li className="rounded-lg border border-border/60 bg-background/50 p-3">
             <span className="font-extrabold text-foreground">مفتاح الخدمة محمي:</span> الاتصال بنموذج الذكاء

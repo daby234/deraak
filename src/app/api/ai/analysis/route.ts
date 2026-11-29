@@ -12,7 +12,7 @@ export const runtime = "nodejs";
  */
 const bodySchema = z.object({
   target: z.string().trim().min(10, "صف النظام من 10 أحرف على الأقل").max(3000),
-  /** اختيار محرك الذكاء الاصطناعي — تلقائي افتراضياً (z-ai ثم OpenAI إن تعذر) */
+  /** اختيار محرك الذكاء الاصطناعي — محلي افتراضياً؛ OpenAI اختياري بموافقة صريحة */
   engine: z.enum(["auto", "zai", "openai"]).default("auto"),
   /** v3.4.6 — موافقة صريحة على المعالجة الخارجية: false = محلي حصراً */
   consent: z.boolean().default(false),

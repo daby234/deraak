@@ -102,12 +102,12 @@ export function AiBlackmailAnalyzer() {
         setError(`«${f.name}» أكبر من 4 ميجابايت`);
         continue;
       }
-      const okType = f.type.startsWith("image/") || f.type === "text/plain" || f.type === "application/json";
+      const okType = f.type === "text/plain" || f.type === "application/json";
       if (!okType) {
-        setError(`«${f.name}»: نحلل حالياً الصور والنصوص فقط`);
+        setError(`«${f.name}»: التحليل النصي متاح؛ قراءة الصور غير متاحة حالياً`);
         continue;
       }
-      next.push({ file: f, previewUrl: f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined });
+      next.push({ file: f });
     }
     setFiles(next);
     if (fileInput.current) fileInput.current.value = "";
@@ -185,14 +185,14 @@ export function AiBlackmailAnalyzer() {
           محلل الابتزاز — استخراج المؤشرات وتجهيز البلاغ
         </p>
         <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-          الصق رسائل المُبتزّ (أو انسخ أهم عباراته) وارفع لقطة شاشة إن أحببت — يحدد النظام مؤشرات الابتزاز،
+          الصق رسائل المُبتزّ أو أرفق ملفاً نصياً — يحدد النظام مؤشرات الابتزاز،
           يستخرج الحسابات والأرقام والمبالغ والمطالب، ويجهز مسودة بلاغ جاهزة للتقديم المجهول.
         </p>
 
         {/* تنبيه خصوصية */}
         <div className="mt-3 rounded-lg border border-cyan-500/30 bg-cyan-500/5 px-3.5 py-2.5 text-xs leading-relaxed text-cyan-100/90">
           <span className="font-extrabold">خصوصية:</span> التحليل يجري في الذاكرة لحظياً — لا تُخزَّن رسائلك أو
-          صورك على الخادم إطلاقاً. لا ترفع أكثر مما يلزم، ولا ترفع صورك الشخصية الخاصة إطلاقاً.
+          ملفاتك على الخادم إطلاقاً. قراءة الصور غير متاحة حالياً؛ انسخ نص الرسائل من لقطة الشاشة. مرفقات الأدلة في البلاغات منفصلة عن هذه الأداة.
         </div>
 
         <div className="mt-4">
@@ -213,11 +213,11 @@ export function AiBlackmailAnalyzer() {
 
         {/* الملفات */}
         <div className="mt-3">
-          <Label className="text-sm font-bold">لقطات شاشة أو ملفات نصية (اختياري — حتى 3)</Label>
+          <Label className="text-sm font-bold">ملفات نصية (اختياري — حتى 3)</Label>
           <input
             ref={fileInput}
             type="file"
-            accept="image/*,.txt,.json"
+            accept=".txt,.json,text/plain,application/json"
             multiple
             onChange={(e) => addFiles(e.target.files)}
             className="sr-only"
@@ -229,7 +229,7 @@ export function AiBlackmailAnalyzer() {
             className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-cyan-500/40 bg-cyan-500/5 px-4 py-3 text-sm font-bold text-cyan-200 transition-colors hover:bg-cyan-500/10"
           >
             <FileUp className="size-4" aria-hidden />
-            اختر لقطات شاشة (صور) أو ملفات نصية
+            اختر ملفات نصية
           </button>
 
           {files.length > 0 && (
@@ -269,26 +269,12 @@ export function AiBlackmailAnalyzer() {
                 className="mt-0.5"
               />
               <Label htmlFor="ai-bl-consent" className="cursor-pointer text-xs font-bold leading-relaxed text-foreground">
-                أوافق على معالجة هذه الملفات لحظياً في الذاكرة دون أي حفظ — بما في ذلك إرسالها لخدمة نموذج التحليل
-                (الرؤية) لإتمام القراءة. بلا الموافقة تُحلل الرسائل النصية فقط محلياً وتبقى الصور دون قراءة.
+                أوافق على تحليل هذه الملفات محلياً على خادم درعك في الذاكرة دون حفظ أو إرسال إلى مزوّد خارجي.
               </Label>
             </div>
           )}
 
-          {files.length === 0 && (
-            <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-border bg-background/50 p-3">
-              <Checkbox
-                id="ai-bl-consent-text"
-                checked={consent}
-                onCheckedChange={(v) => setConsent(v === true)}
-                className="mt-0.5"
-              />
-              <Label htmlFor="ai-bl-consent-text" className="cursor-pointer text-xs font-bold leading-relaxed text-foreground">
-                أوافق على إرسال النص المفحوص لخدمة النموذج اللغوي الخارجي لتحليل أعمق (لا يُخزَّن ولا يُحفظ). بلا
-                الموافقة يكفي المحرك المحلي — إجابة أسرع وخصوصية أقصى وبلا أي إرسال خارجي.
-              </Label>
-            </div>
-          )}
+
         </div>
 
         <Button
