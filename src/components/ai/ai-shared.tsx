@@ -19,14 +19,14 @@ export function ModeBadge({ mode, engine, className }: { mode: AiMode | undefine
     return (
       <span className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold", isOpenai ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300" : "border-primary/40 bg-primary/10 text-amber-300", className)}>
         <BadgeCheck className="size-3.5" aria-hidden />
-        {isOpenai ? "تحليل بنموذج OpenAI GPT حقيقي" : "تحليل بنموذج ذكاء اصطناعي حقيقي"}
+        {isOpenai ? "GHOST GPT — نموذج OpenAI" : "تحليل بنموذج ذكاء اصطناعي حقيقي"}
       </span>
     );
   }
   return (
     <span className={cn("inline-flex items-center gap-1 rounded-full border border-zinc-500/40 bg-zinc-500/10 px-2.5 py-0.5 text-[11px] font-extrabold text-zinc-300", className)}>
       <FlaskConical className="size-3.5" aria-hidden />
-      وضع تجريبي — محرك قواعد محلي
+      GHOST CORE — محرك قواعد الحماية
     </span>
   );
 }
@@ -37,8 +37,8 @@ export type EngineChoice = "auto" | "openai";
 /** محدد محرك الذكاء الاصطناعي — اختيار صادق يُحفظ محلياً على جهاز المستخدم */
 export function EngineSelector({ value, onChange }: { value: EngineChoice; onChange: (v: EngineChoice) => void }) {
   const opts: Array<{ id: EngineChoice; label: string; hint: string }> = [
-    { id: "auto", label: "محلي — مجاني", hint: "قواعد درعك المحلية، دون استدعاء خارجي" },
-    { id: "openai", label: "OpenAI GPT", hint: "يتطلب مفتاحاً مضبوطاً على الخادم" },
+    { id: "auto", label: "GHOST CORE", hint: "محرك قواعد الحماية في درعك — دون استدعاء خارجي" },
+    { id: "openai", label: "GHOST GPT", hint: "نموذج OpenAI GPT اختياري، يتطلب موافقة المستخدم ومفتاحاً على الخادم" },
   ];
   return (
     <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="اختيار محرك الذكاء الاصطناعي">

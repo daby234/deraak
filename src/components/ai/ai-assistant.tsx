@@ -199,7 +199,7 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
                   {m.note && <p className="text-[11px] leading-relaxed text-muted-foreground">{m.note}</p>}
                   {m.browserExplanation && (
                     <div className="mt-2 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3">
-                      <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-cyan-300"><Cpu className="size-3.5" /> Qwen — شرح تعليمي توليدي على جهازك</p>
+                      <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-cyan-300"><Cpu className="size-3.5" /> GHOST QWEN — شرح تعليمي توليدي على جهازك</p>
                       <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{m.browserExplanation}</p>
                       <p className="mt-2 text-[11px] text-muted-foreground">قد يخطئ النموذج. إرشادات درعك المحلية أعلاه هي المرجع للحالات الأمنية.</p>
                     </div>
@@ -236,7 +236,7 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
 
       <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-2 text-sm font-extrabold text-cyan-300"><Cpu className="size-4" /> Qwen 2.5 — نموذج مجاني على جهازك</p>
+          <p className="flex items-center gap-2 text-sm font-extrabold text-cyan-300"><Cpu className="size-4" /> GHOST QWEN — Qwen 2.5</p>
           {qwen.enabled ? (
             <Button type="button" size="sm" variant="outline" onClick={qwen.stop} disabled={loading}>إيقاف النموذج</Button>
           ) : (
