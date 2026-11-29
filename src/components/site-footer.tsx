@@ -11,10 +11,10 @@ export function SiteFooter() {
           </span>
           <div className="text-sm text-muted-foreground">
             <p className="font-semibold text-foreground/85">
-              درعك — أداة توعوية لفحص الروابط والأرقام ورسائل النصب
+              درعك — منصة مساندة ضحايا الابتزاز والتهديد الإلكتروني
             </p>
             <p className="mx-auto mt-1.5 max-w-xl leading-relaxed">
-              النتائج مبنية على تحليل مؤشرات وبلاغات مجتمعية ولا تغني عن الحذر الشخصي.
+              المساندة والإرشاد وحفظ الأدلة داخل المنصة. درعك ليس جهة طوارئ رسمية.
               لا تشارك رمز التحقق أو بياناتك البنكية مع أي جهة مهما ادّعت.
             </p>
           </div>

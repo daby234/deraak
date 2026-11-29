@@ -30,9 +30,9 @@ export async function GET(req: Request) {
   return NextResponse.json(
     {
       app: "deraak",
-      version: APP_VERSION_NUM, // v3.7.0 — من المصدر الواحد
-      buildTime: "2026-11-29T19:30:00Z",
-      changelog: "v3.7.0 — DERAAK 2027: تصميم كحلي وتروازي جديد، خدمات مباشرة، وتنقل متجاوب مع الحفاظ على وظائف الحماية.",
+      version: APP_VERSION_NUM, // v3.7.1 — من المصدر الواحد
+      buildTime: "2026-11-29T19:52:00Z",
+      changelog: "v3.7.1 — إعطاء الأولوية لمساندة ضحايا الابتزاز والتهديد الإلكتروني، وتقديم البلاغ وحفظ الأدلة ومتابعته، مع بقاء أدوات الحماية المساندة.",
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );

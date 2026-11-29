@@ -210,8 +210,8 @@ export const NAV_ITEMS: NavItem[] = [
   {
     view: "blackmail",
     href: "#blackmail",
-    label: "مركز التقديم التقليدي",
-    description: "النموذج الكلاسيكي الكامل لتقديم بلاغ الابتزاز ومتابعته",
+    label: "مركز بلاغات الابتزاز",
+    description: "تقديم بلاغ ابتزاز ومتابعته والإرشادات وإدارة الأدلة",
     icon: History,
     group: "مسارات سابقة",
   },

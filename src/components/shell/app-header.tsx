@@ -12,7 +12,8 @@
  */
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Bell, BellRing, Menu, ScanSearch, Home, LayoutGrid, ClipboardList, Headset, Info, UserRound } from "lucide-react";
+import { Bell, BellRing, Menu, ScanSearch, Home, ClipboardList, Headset, Info, UserRound, ShieldAlert } from "lucide-react";
+import { navigateToSection } from "@/lib/ai/handoff";
 import { CyberShieldLogo } from "@/components/shield-logo";
 import { useAuth } from "@/components/auth/auth-provider";
 import type { ViewId } from "./nav-config";
@@ -111,7 +112,7 @@ export function AppHeader() {
       <div className="d27-header-inner">
         <button type="button" className="d27-brand" onClick={()=>{handleLogoTap();navigate("dashboard")}} aria-label="درعك — الرئيسية"><CyberShieldLogo/><span className="d27-brand-word"><b>درعك</b><small>DERAAK</small></span></button>
         <nav className="d27-desktop-nav" aria-label="التنقل الرئيسي">
-          {([{view:"dashboard",label:"الرئيسية",icon:Home},{view:"tools",label:"الخدمات",icon:LayoutGrid},{view:"reports",label:"البلاغات",icon:ClipboardList},{view:"help",label:"المساعدة",icon:Headset}] as const).map(({view,label,icon:Icon})=><button key={view} type="button" className="d27-top-link" onClick={()=>navigate(view as ViewId)} aria-current={activeView===view?"page":undefined}><Icon aria-hidden/>{label}</button>)}
+          {([{view:"dashboard",label:"الرئيسية",icon:Home},{view:"help",label:"المساعدة",icon:Headset},{view:"blackmail",label:"بلاغ ابتزاز",icon:ShieldAlert},{view:"track",label:"متابعة بلاغ",icon:ClipboardList}] as const).map(({view,label,icon:Icon})=><button key={view} type="button" className="d27-top-link" onClick={()=>view==="blackmail"?navigateToSection("blackmail","report"):navigate(view as ViewId)} aria-current={activeView===view?"page":undefined}><Icon aria-hidden/>{label}</button>)}
           <button type="button" className="d27-top-link" onClick={()=>setAboutOpen(true)}><Info aria-hidden/>عن درعك</button>
         </nav>
         <div className="d27-header-actions">
@@ -120,7 +121,7 @@ export function AppHeader() {
           <button type="button" className="d27-icon-button" aria-label="المزيد من الخدمات" aria-haspopup="dialog" onClick={()=>window.dispatchEvent(new Event("deraak:system-menu"))}><Menu aria-hidden/></button>
         </div>
       </div>
-      {activeView !== "dashboard" && <div className="d27-header-search">
+      {(["tools","check","advanced","social-verify","accounts","ai","stats","reports"] as ViewId[]).includes(activeView) && <div className="d27-header-search">
         {/* حقل الفحص الفوري — صندوق بإطار كحلي وتركيز أبيض */}
         <form onSubmit={handleScan} className="w-full" role="search">
           <div className="group relative">
@@ -144,7 +145,7 @@ export function AppHeader() {
       </div>}
       <OwnerModal open={ownerGateOpen} onClose={closeOwnerGate} />
       <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
-        <DialogContent><DialogHeader><DialogTitle>عن درعك</DialogTitle><DialogDescription>منصة مساندة وإرشاد رقمي</DialogDescription></DialogHeader><p className="text-sm leading-loose text-muted-foreground">درعك يساعدك في التعامل مع الابتزاز الإلكتروني وفحص مؤشرات الاحتيال والروابط والرسائل المشبوهة. المنصة تجريبية وليست جهة طوارئ أو جهة إنفاذ قانون. لا تشارك كلمات المرور أو رموز التحقق.</p><button type="button" className="btn-gold rounded-xl py-3 font-bold" onClick={()=>{setAboutOpen(false);navigate("tips")}}>التوعية الرقمية</button></DialogContent>
+        <DialogContent><DialogHeader><DialogTitle>عن درعك</DialogTitle><DialogDescription>منصة مساندة وإرشاد رقمي</DialogDescription></DialogHeader><p className="text-sm leading-loose text-muted-foreground">درعك منصة لمساندة ضحايا الابتزاز والتهديد الإلكتروني، تساعدهم في الحصول على إرشاد، حفظ الأدلة، تجهيز البلاغ ومتابعته. وتوفر أدوات فحص مساندة. المنصة تجريبية وليست جهة طوارئ أو جهة إنفاذ قانون. لا تشارك كلمات المرور أو رموز التحقق.</p><button type="button" className="btn-gold rounded-xl py-3 font-bold" onClick={()=>{setAboutOpen(false);navigate("tips")}}>التوعية الرقمية</button></DialogContent>
       </Dialog>
 
       {/* لوحة الإشعارات — بيانات النظام الحقيقية فقط، بلا أخبار ملفقة */}

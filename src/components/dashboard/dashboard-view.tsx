@@ -352,7 +352,7 @@ export function DashboardView() {
 
   return (
     <div className="mx-auto w-full max-w-[1220px] px-3 sm:px-5">
-      <ModernHome stats={stats} statsLoading={statsLoading} statsError={statsError} onStat={()=>openStat("total")} />
+      <ModernHome />
       {/* ===== إشعار المنصة التجريبية — صادق وغير مخيف ===== */}
       <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-400/35 bg-amber-400/8 px-4 py-3" role="note">
         <Info className="mt-0.5 size-4 shrink-0 text-amber-400" aria-hidden />
@@ -363,7 +363,7 @@ export function DashboardView() {
       </div>
 
       <details className="d27-extras">
-        <summary>المزيد من الأدوات والإحصاءات</summary>
+        <summary>الإحصائيات ومركز العمليات والخدمات الإضافية</summary>
       {/* ===== الطرفية — DERAAK OS ===== */}
       <section aria-label="طرفية النظام" className="mt-5">
         <GhostTerminal stats={stats} statsLoading={statsLoading} online={online} />
@@ -458,7 +458,9 @@ export function DashboardView() {
               className={`flex flex-1 flex-col items-center justify-center gap-1 py-3.5 transition-colors hover:bg-white/6 ${CARD_FOCUS}`}
             >
               <c.icon className={`size-4 ${statColor(c.label)}`} aria-hidden />
-              {statsLoading || c.value === undefined ? (
+              {statsError ? (
+                <span className="text-xs text-muted-foreground">غير متاح</span>
+              ) : statsLoading || c.value === undefined ? (
                 <Skeleton className="h-4.5 w-9 rounded bg-muted/50" />
               ) : (
                 <span className="font-mono text-sm font-black tabular-nums text-foreground" dir="ltr">

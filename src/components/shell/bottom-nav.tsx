@@ -20,7 +20,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   BadgeCheck,
   BookOpen,
-  LayoutGrid,
   Menu,
   ChevronLeft,
   ClipboardList,
@@ -79,10 +78,11 @@ const EXTRA_VIEWS: ViewId[] = [
  * الرئيسية • الفحص • GHOST AI (الزر المركزي المرتفع) • النظام • الإعدادات.
  * «تقديم بلاغ» و«بلاغاتي» نُقلتا إلى صدر لوحة «النظام» — بلا فقدان لأي مسار.
  */
-const BAR_ITEMS: Array<{key:string;label:string;icon:LucideIcon;kind:"home"|"tools"|"help"|"system"}> = [
+const BAR_ITEMS: Array<{key:string;label:string;icon:LucideIcon;kind:"home"|"help"|"report"|"track"|"system"}> = [
   {key:"home",label:"الرئيسية",icon:Home,kind:"home"},
-  {key:"tools",label:"الخدمات",icon:LayoutGrid,kind:"tools"},
-  {key:"help",label:"المساعدة",icon:Headset,kind:"help"},
+  {key:"help",label:"مساعدة",icon:Headset,kind:"help"},
+  {key:"report",label:"بلاغ ابتزاز",icon:ShieldAlert,kind:"report"},
+  {key:"track",label:"متابعة بلاغ",icon:ClipboardList,kind:"track"},
   {key:"system",label:"المزيد",icon:Menu,kind:"system"},
 ];
 
@@ -164,8 +164,9 @@ export function BottomNav() {
 
   const isHome = activeView === "dashboard";
   const isHelp = activeView === "help";
-  const isTools = (["tools","check","advanced","social-verify","accounts","ai","vault","stats"] as ViewId[]).includes(activeView);
-  const isSystem = !isHome&&!isHelp&&!isTools;
+  const isReport = activeView === "blackmail";
+  const isTrack = activeView === "track";
+  const isSystem = !isHome&&!isHelp&&!isReport&&!isTrack;
 
   function openView(view: ViewId) {
     setMoreOpen(false);
@@ -204,11 +205,11 @@ export function BottomNav() {
   }
 
   function barAction(kind: (typeof BAR_ITEMS)[number]["kind"]) {
-    switch(kind){case "home":return navigate("dashboard");case "tools":return navigate("tools");case "help":return navigate("help");case "system":return setMoreOpen(true)}
+    switch(kind){case "home":return navigate("dashboard");case "help":return navigate("help");case "report":return openBlackmailReport();case "track":return navigate("track");case "system":return setMoreOpen(true)}
   }
   return (<>
     <nav className="d27-bottom" dir="rtl" aria-label="التنقل السفلي"><div className="d27-bottom-inner">
-      {BAR_ITEMS.map(({key,label,icon:Icon,kind})=><button key={key} type="button" className="d27-bottom-item" onClick={()=>barAction(kind)} aria-current={(kind==="home"&&isHome)||(kind==="tools"&&isTools)||(kind==="help"&&isHelp)||(kind==="system"&&isSystem)?"page":undefined}><Icon aria-hidden/><span>{label}</span></button>)}
+      {BAR_ITEMS.map(({key,label,icon:Icon,kind})=><button key={key} type="button" className="d27-bottom-item" onClick={()=>barAction(kind)} aria-current={(kind==="home"&&isHome)||(kind==="report"&&isReport)||(kind==="track"&&isTrack)||(kind==="help"&&isHelp)||(kind==="system"&&isSystem)?"page":undefined}><Icon aria-hidden/><span>{label}</span></button>)}
     </div></nav>
       {/* نافذة «تقديم بلاغ» — اختيار نوع البلاغ، كلا التدفقين القائمان كما هما */}
       <Dialog open={reportOpen} onOpenChange={setReportOpen}>
@@ -322,9 +323,9 @@ export function BottomNav() {
         <SheetContent side="bottom" dir="rtl" className="rounded-t-3xl border-border bg-[#050c1c] px-4 pb-7 sm:max-h-[85vh]">
           <div aria-hidden className="gold-hairline mx-auto mt-3 w-24" />
           <SheetHeader className="pt-4 text-center sm:text-center">
-            <SheetTitle className="gold-text text-xl font-black">النظام</SheetTitle>
+            <SheetTitle className="gold-text text-xl font-black">المزيد من الخدمات</SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground">
-              البلاغات والميزات الإضافية وكل أقسام DERAAK — لا شيء حُذف، كل شيء بمكانه
+              إدارة بلاغاتك، خزانة الأدلة وأدوات الحماية والتوعية والإعدادات.
             </SheetDescription>
           </SheetHeader>
 
