@@ -131,7 +131,7 @@ export function CyberAiSection() {
         <div className="mt-4 rounded-xl border border-border/70 bg-background/50 p-3">
           <EngineSelector value={engine} onChange={chooseEngine} />
           <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-            المحرك المحلي مجاني وافتراضي، وQwen اختياري داخل المحادثة. OpenAI اختياري فقط عند اختيار المستخدم وموافقته وتوفر المفتاح؛ لا انتقال تلقائياً إلى خدمة مدفوعة.
+            GHOST CORE هو محرك قواعد الحماية الافتراضي دون إرسال خارجي. GHOST GPT يستخدم OpenAI عند اختياره والموافقة وتوفر الخدمة. Qwen اختياري داخل المحادثة.
           </p>
         </div>
       </motion.div>
