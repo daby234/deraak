@@ -119,17 +119,24 @@ test("concurrent receipt retries wait for one writer while expired-secret cleanu
   const writerEntered = deferred();
   const retriesEntered = deferred();
   const releaseWriter = deferred();
-  // Observe transaction entry without substituting any database operation. Both
-  // retries must pass their read-only recovery checks while the winner holds
-  // SQLite's writer lock; only then may its callback finish and commit.
-  let transactions = 0;
-  const observedDb = new Proxy(db, {
+  // Observe both retry reads being requested, not completed: with SQLite's
+  // single-connection pool these reads correctly queue behind the open writer.
+  // Requiring their completion here would create a test-only circular wait.
+  let retryReads = 0;
+  let observeRetries = false;
+  const observedReceipts = new Proxy(db.submissionReceipt, {
     get(target, property, receiver) {
-      if (property === "$transaction") return (...args) => {
-        const pending = target.$transaction(...args);
-        if (++transactions === 3) retriesEntered.resolve();
+      if (property === "findUnique") return (...args) => {
+        const pending = target.findUnique(...args).then(result => result);
+        if (observeRetries && ++retryReads === 2) retriesEntered.resolve();
         return pending;
       };
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const observedDb = new Proxy(db, {
+    get(target, property, receiver) {
+      if (property === "submissionReceipt") return observedReceipts;
       return Reflect.get(target, property, receiver);
     },
   });
@@ -153,12 +160,13 @@ test("concurrent receipt retries wait for one writer while expired-secret cleanu
   const first = concurrentSave(identity, create);
   void first.catch(writerEntered.reject);
   await writerEntered.promise;
+  observeRetries = true;
   const all = Promise.all([first, concurrentSave(identity, create), concurrentSave(identity, create)]);
   void all.catch(retriesEntered.reject);
   try { await retriesEntered.promise; }
-  finally { releaseWriter.resolve(); }
+  finally { observeRetries = false; releaseWriter.resolve(); }
   const results = await all;
-  assert.equal(transactions, 3);
+  assert.equal(retryReads, 2);
   assert.equal(creates, 1);
   assert.equal(await raw.blackmailReport.count({ where: { reference: "AB-LATCH1" } }), 1);
   const expected = JSON.parse(JSON.stringify(results[0]));
