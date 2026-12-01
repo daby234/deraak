@@ -34,7 +34,7 @@ export function PhantomHome({ serverReady, serverFailed }: { serverReady: boolea
     navigate(m.view);
   }
   const scanState=!online||serverFailed?"OFFLINE":serverReady?"ONLINE":"CHECKING";
-  const aiState=!online||ai.isError?"OFFLINE":ai.data?.overall==="responding"?"ONLINE":ai.data?.overall==="configured"?"READY":ai.data?"LOCAL":"CHECKING";
+  const aiState=!online||ai.isError?"OFFLINE":ai.data?.overall==="responding"?"ONLINE":ai.data?.overall==="configured"?"READY":ai.data?"UNAVAILABLE":"CHECKING";
   return (
     <div className="phantom-home" dir="ltr">
       <section className="phantom-hero" aria-label="DERAAK PHANTOM ELITE">
@@ -43,7 +43,7 @@ export function PhantomHome({ serverReady, serverFailed }: { serverReady: boolea
       <section className="phantom-status" aria-label="حالة المنصة">
         <div className="phantom-status-item"><Layers aria-hidden/><div dir="rtl"><b>DERAAK</b><strong>DEMO</strong><small>نسخة تجريبية</small></div></div>
         <div className="phantom-status-item"><ScanLine aria-hidden/><div dir="rtl"><b>محرك الفحص</b><strong dir="ltr">{scanState}</strong><small>{scanState==="ONLINE"?"الخادم متاح":scanState==="OFFLINE"?"غير متصل":"جارٍ التحقق"}</small></div></div>
-        <div className="phantom-status-item"><BrainCircuit aria-hidden/><div dir="rtl"><b>الذكاء الاصطناعي</b><strong dir="ltr">{aiState}</strong><small>{aiState==="READY"?"مهيأ دون اختبار":aiState==="LOCAL"?"محرك دراك":aiState==="ONLINE"?"متصل":aiState==="OFFLINE"?"غير متصل":"جارٍ التحقق"}</small></div></div>
+        <div className="phantom-status-item"><BrainCircuit aria-hidden/><div dir="rtl"><b>الذكاء الاصطناعي</b><strong dir="ltr">{aiState}</strong><small>{aiState==="READY"?"مهيأ دون اختبار":aiState==="UNAVAILABLE"?"بانتظار الإعداد":aiState==="ONLINE"?"متصل":aiState==="OFFLINE"?"غير متصل":"جارٍ التحقق"}</small></div></div>
       </section>
       <div className="phantom-operational">
         <section aria-labelledby="phantom-module-title">

@@ -1,341 +1,216 @@
 "use client";
 
-/**
- * المساعد الذكي — محادثة عربية RTL فورية.
- *
- * خصوصية: الرسائل في ذاكرة الصفحة فقط (تضيع بالتحديث) ولا تُخزَّن على الخادم.
- * كل رد يحمل شارة صادقة: نموذج ذكاء اصطناعي حقيقي أو محرك قواعد محلي (تجريبي).
- */
-import { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
-import { Bot, Cpu, Loader2, RotateCcw, SendHorizonal, ShieldCheck, User } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowDown, BookOpen, Bot, Check, Copy, Loader2, LockKeyhole, RefreshCw, RotateCcw, SendHorizonal, ShieldCheck, Square, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useShell } from "@/components/shell/shell-context";
+import { ChatMarkdown } from "./chat-markdown";
+import { CHAT_LIMITS } from "@/lib/ai/chat-contract";
+import { ChatSession, type ChatTurn } from "@/lib/ai/chat-session";
 import { toast } from "sonner";
-import { ModeBadge, type AiMode, type EngineChoice, type EngineUsedUI } from "@/components/ai/ai-shared";
-import { useBrowserQwen } from "@/components/ai/use-browser-qwen";
-
-interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
-  mode?: AiMode;
-  engine?: EngineUsedUI;
-  note?: string;
-  browserExplanation?: string;
-}
 
 const SUGGESTIONS = [
-  "أنا مُبتزّ إلكترونياً — ماذا أفعل الآن؟",
-  "شخص يهددني بنشر صوري — كيف أتصرف؟",
-  "المبتز يطلب مني المال — ما الخطوات الآمنة؟",
-  "كيف أقدّم بلاغاً مجهولاً عن الابتزاز؟",
-  "كيف أحفظ الأدلة على التهديد؟",
-  "شخص يهددني من حساب مجهول — ماذا أفعل؟",
+  { label: "اشرح لي فكرة", text: "اشرح لي كيف يعمل الذكاء الاصطناعي بطريقة بسيطة، ثم أعطني مثالاً." },
+  { label: "ساعدني أتعلم", text: "ساعدني أضع خطة لتعلّم البرمجة من الصفر، واسألني عن وقتي وهدفي أولاً." },
+  { label: "حسّن كتابتي", text: "أريد كتابة رسالة واضحة ومهنية. اسألني عن الهدف والجمهور قبل أن نبدأ." },
+  { label: "احمِ حساباتي", text: "كيف أحمي حساباتي بكلمات مرور قوية والتحقق بخطوتين؟" },
 ];
 
-const WELCOME: ChatMessage = {
-  role: "assistant",
-  mode: "local",
-  content:
-    "أهلاً بك في مساعد درعك الذكي. إذا كنت تتعرض للابتزاز أو التهديد الإلكتروني، يمكنني مساعدتك في فهم الموقف واختيار خطوات حماية مناسبة.\n" +
-    "احكِ لي ما واجهك بلغتك العادية — بلا مصطلحات، وبلا تفاصيل حساسة لا تحتاجها (لا ترسل صورك الخاصة هنا).\n" +
-    "وإذا كنت في حالة ابتزاز الآن، ابدأ بهذه الجملة: «أنا مُبتزّ الآن» وسأقترح عليك خطوات للتعامل مع الموقف.",
-};
+function CopyAnswer({ content }: { content: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+    } catch { toast.error("تعذر النسخ تلقائياً. يمكنك تحديد النص ونسخه."); }
+  }
+  return <button type="button" onClick={() => void copy()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-cyan-500/10 hover:text-cyan-200" aria-label={copied ? "تم نسخ الرد" : "نسخ الرد"}>
+    {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}{copied ? "تم النسخ" : "نسخ الرد"}
+  </button>;
+}
 
-export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
-  const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [consent, setConsent] = useState<boolean | null>(null); // null = لم يقرر بعد
+function RetryAnswer({ turn, disabled, onRetry }: { turn: ChatTurn; disabled: boolean; onRetry: () => void }) {
+  const until = turn.error?.retryAt ?? 0;
+  const [remaining, setRemaining] = useState(() => Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+  useEffect(() => {
+    if (!until) return;
+    const tick = () => setRemaining(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [until]);
+  return <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={disabled || remaining > 0} className="gap-1.5 text-xs">
+    <RotateCcw size={13} aria-hidden />{remaining > 0 ? `أعد المحاولة بعد ${remaining} ث` : "إعادة المحاولة"}
+  </Button>;
+}
+
+export function AiAssistant({ active = true }: { active?: boolean }) {
+  const [session] = useState(() => new ChatSession());
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
+  const { navigate } = useShell();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const lastLength = useRef(0);
-  const requestRef = useRef<AbortController | null>(null);
-  const qwen = useBrowserQwen();
-  useEffect(() => () => requestRef.current?.abort(), []);
+  const followRef = useRef(true);
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const latest = state.turns.at(-1);
+  const configured = state.provider.state === "configured";
+  const canSend = configured && state.consent && !state.busy && !!state.draft.trim() && state.draft.trim().length <= CHAT_LIMITS.maxUserChars;
 
-  // قراءة الموافقة المحفوظة محلياً على الجهاز — بعد أول رسم لتجنب تعارض الترطيب
+  useEffect(() => () => session.dispose(), [session]);
   useEffect(() => {
-    const raf = requestAnimationFrame(() => {
-      try {
-        setConsent(localStorage.getItem("deraak-ai-external-consent") === "v343-yes");
-      } catch {
-        setConsent(false);
-      }
+    if (active) void session.refreshStatus();
+  }, [active, session]);
+  useEffect(() => {
+    if (!active || !followRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      const container = scrollRef.current;
+      if (container) container.scrollTop = container.scrollHeight;
     });
-    return () => cancelAnimationFrame(raf);
-  }, []);
+    return () => cancelAnimationFrame(frame);
+  }, [active, state.turns]);
 
-  function toggleConsent(v: boolean) {
-    setConsent(v);
-    try {
-      localStorage.setItem("deraak-ai-external-consent", v ? "v343-yes" : "no");
-    } catch {}
-  }
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, loading]);
-
-  async function send(text?: string) {
-    const content = (text ?? input).trim();
-    if (!content || loading || requestRef.current) return;
-    const controller = new AbortController();
-    requestRef.current = controller;
-    setError(null);
-    setInput("");
-    const next: ChatMessage[] = [...messages, { role: "user", content }];
-    setMessages(next);
-    setLoading(true);
-    lastLength.current = next.length;
-    const dialogue = next.filter(m => m !== WELCOME);
-    const bounded = dialogue.length > 14 ? [dialogue[0], ...dialogue.slice(-13)] : dialogue;
-    const restoreFailedTurn = () => {
-      setMessages(messages);
-      setInput(current => current || content);
-    };
-    let answered = false;
-    try {
-      const res = await fetch("/api/ai/chat", {
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35_000)]),
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          engine,
-          consent: engine === "openai" && consent === true && !qwen.enabled,
-          browserModel: qwen.enabled,
-          messages: bounded.map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
-        }),
-      });
-      const data = await res.json();
-      if (controller.signal.aborted) return;
-      if (!res.ok) {
-        setError(data.error ?? "تعذر الحصول على رد — أعد المحاولة");
-        restoreFailedTurn();
-        return;
-      }
-      if (typeof data.reply !== "string" || !data.reply.trim()) throw new Error("Invalid reply");
-      const safeReply: ChatMessage = { role: "assistant", content: data.reply as string, mode: data.mode as AiMode, engine: data.engine as EngineUsedUI, note: typeof data.note === "string" ? data.note : undefined };
-      // Keep the authoritative local answer visible immediately; generated
-      // educational enrichment is optional and never fed back into history.
-      setMessages([...next, safeReply]);
-      answered = true;
-      if (qwen.ready && typeof data.browserPrompt === "string") {
-        const extra = await qwen.explain(data.browserPrompt, safeReply.content);
-        if (extra && !controller.signal.aborted) setMessages([...next, { ...safeReply, browserExplanation: extra }]);
-      }
-    } catch {
-      if (!controller.signal.aborted) {
-        setError("تعذر اكتمال الرد أو انتهت المهلة — رسالتك محفوظة هنا لإعادة المحاولة");
-        if (!answered) restoreFailedTurn();
-      }
-    } finally {
-      if (requestRef.current === controller) requestRef.current = null;
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }
-
-  function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      void send();
-    }
+  function send() {
+    if (!canSend) return;
+    followRef.current = true;
+    setAwayFromBottom(false);
+    void session.send();
   }
 
   function reset() {
-    setMessages([WELCOME]);
-    setError(null);
-    toast.success("بدأت محادثة جديدة — السابقة محوّلة من هذه الصفحة");
+    session.reset();
+    followRef.current = true;
+    setAwayFromBottom(false);
+    textareaRef.current?.focus();
+    toast.success("بدأت محادثة جديدة، ومُسحت الرسائل السابقة من هذه الصفحة.");
   }
 
+  function retry() {
+    followRef.current = true;
+    setAwayFromBottom(false);
+    void session.retry();
+  }
+
+  const statusText = configured
+    ? "Groq مهيأ — تبدأ المعالجة عند الإرسال"
+    : state.provider.state === "checking"
+      ? "جارٍ التحقق من تهيئة المساعد…"
+      : state.provider.state === "unavailable"
+        ? "المساعد غير متاح حالياً؛ خدمة النموذج غير مهيأة"
+        : "تعذر التحقق من المساعد؛ أعد فحص الحالة";
+
   return (
-    <div className="space-y-4">
-      <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-2 text-sm font-extrabold text-foreground">
-            <Bot className="size-4 text-cyan-300" aria-hidden />
-            المساعد الذكي — إرشاد فوري بالعربية
-          </p>
-          <Button type="button" size="sm" variant="outline" onClick={reset} disabled={loading} className="gap-1.5 text-xs font-bold">
-            <RotateCcw className="size-3.5" aria-hidden />
-            محادثة جديدة
-          </Button>
-        </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-          المحادثة تُعالج لحظياً ولا تُخزَّن على الخادم — ولا تُطلب منك أي بيانات تعريفية. المساعد للإرشاد العام:
-          لا ترسل صوراً حساسة أو رموز تحقق في المحادثة مهما كان السبب. يتذكر المساعد بداية الحوار والرسائل الأخيرة فقط؛ ابدأ محادثة جديدة عند تغير الحالة.
-        </p>
-      </div>
-
-      {/* نافذة المحادثة */}
-      <div
-        ref={scrollRef}
-        className="custom-scrollbar max-h-[420px] min-h-[280px] space-y-3 overflow-y-auto rounded-xl border border-border bg-background/60 p-3.5"
-        role="log"
-        aria-live="polite"
-        aria-label="رسائل المحادثة"
-      >
-        {messages.map((m, i) => (
-          <motion.div
-            key={i}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            className={`flex gap-2.5 ${m.role === "user" ? "flex-row-reverse" : ""}`}
-          >
-            <span
-              className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                m.role === "user"
-                  ? "bg-emerald-500/15 ring-emerald-500/30"
-                  : "bg-cyan-500/15 ring-cyan-500/30"
-              }`}
-            >
-              {m.role === "user" ? (
-                <User className="size-4 text-emerald-300" aria-hidden />
-              ) : (
-                <Bot className="size-4 text-cyan-300" aria-hidden />
-              )}
-            </span>
-            <div className={`max-w-[85%] space-y-1.5 ${m.role === "user" ? "items-end" : ""}`}>
-              <div
-                className={`whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
-                  m.role === "user"
-                    ? "rounded-tl-sm border border-emerald-500/30 bg-emerald-500/10 text-foreground"
-                    : "rounded-tr-sm border border-cyan-500/25 bg-cyan-500/5 text-foreground/95"
-                }`}
-              >
-                {m.content}
-              </div>
-              {m.role === "assistant" && i > 0 && (
-                <div className="space-y-1">
-                  <ModeBadge mode={m.mode} engine={m.engine} />
-                  {m.note && <p className="text-[11px] leading-relaxed text-muted-foreground">{m.note}</p>}
-                  {m.browserExplanation && (
-                    <div className="mt-2 rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3">
-                      <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-cyan-300"><Cpu className="size-3.5" /> Qwen — شرح تعليمي توليدي على جهازك</p>
-                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{m.browserExplanation}</p>
-                      <p className="mt-2 text-[11px] text-muted-foreground">قد يخطئ النموذج. إرشادات درعك المحلية أعلاه هي المرجع للحالات الأمنية.</p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </motion.div>
-        ))}
-
-        {loading && (
-          <div className="flex gap-2.5">
-            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-cyan-500/15 ring-1 ring-cyan-500/30">
-              <Bot className="size-4 text-cyan-300" aria-hidden />
-            </span>
-            <div className="flex items-center gap-1.5 rounded-2xl rounded-tr-sm border border-cyan-500/25 bg-cyan-500/5 px-4 py-3" aria-label="المساعد يكتب">
-              <span className="size-2 animate-bounce rounded-full bg-cyan-300 [animation-delay:0ms]" />
-              <span className="size-2 animate-bounce rounded-full bg-cyan-300 [animation-delay:150ms]" />
-              <span className="size-2 animate-bounce rounded-full bg-cyan-300 [animation-delay:300ms]" />
-            </div>
+    <div className="space-y-4" dir="rtl">
+      <div className="rounded-2xl border border-cyan-500/25 bg-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-sm font-extrabold text-foreground"><Bot className="size-4 text-cyan-300" aria-hidden />مساعد درعك — اسأل، تعلّم، وناقش</p>
+            <p className="mt-2 flex items-center gap-2 text-xs leading-6 text-muted-foreground" role="status">
+              <span className={`size-2 shrink-0 rounded-full ${configured ? "bg-cyan-300" : state.provider.state === "checking" ? "animate-pulse bg-zinc-400" : "bg-amber-300"}`} aria-hidden />
+              {statusText}
+            </p>
+            {state.provider.model && <p className="mt-0.5 break-all text-[10px] text-muted-foreground" dir="ltr">{state.provider.model}</p>}
           </div>
-        )}
-      </div>
-
-      {error && (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-sm font-bold text-red-300">
-          <span>{error}</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => void send()} className="gap-1.5 text-xs">
-            <RotateCcw className="size-3.5" aria-hidden />
-            إعادة المحاولة
-          </Button>
-        </div>
-      )}
-
-      <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3.5 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-2 text-sm font-extrabold text-cyan-300"><Cpu className="size-4" /> Qwen 2.5 — نموذج مجاني على جهازك</p>
-          {qwen.enabled ? (
-            <Button type="button" size="sm" variant="outline" onClick={qwen.stop} disabled={loading}>إيقاف النموذج</Button>
-          ) : (
-            <Button type="button" size="sm" variant="outline" onClick={() => void qwen.start()} disabled={loading}>تشغيل وتنزيل النموذج</Button>
-          )}
-        </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">اختياري، يتطلب WebGPU وذاكرة رسومية مناسبة. التنزيل الأول كبير (قد يتجاوز 1 جيجابايت) ويستخدم الإنترنت؛ لا يبدأ إلا باختيارك. يولّد شرحاً للأسئلة التعليمية العامة فقط، ولا تُرسل له نصوص الحوادث الشخصية أو بيانات المحادثة.</p>
-        {qwen.status === "loading" && (
-          <div role="status" className="space-y-1">
-            <p className="text-xs font-bold text-cyan-200">تحميل النموذج: {Math.round(qwen.progress * 100)}٪ — يمكنك استخدام المساعد المحلي الآن.</p>
-            <progress className="w-full h-2" max={1} value={qwen.progress} aria-label="تحميل نموذج Qwen" />
-          </div>
-        )}
-        {qwen.status === "ready" && <p role="status" className="text-xs font-bold text-emerald-300">جاهز — جرّب: «ما هو التحقق بخطوتين؟» أو «كيف أحمي حسابي؟» ثم «هات مثال».</p>}
-        {qwen.status === "error" && <p role="status" className="text-xs font-bold text-amber-200">{qwen.error} سيستمر المساعد المحلي دون انقطاع.</p>}
-      </div>
-
-      {engine === "openai" && !qwen.enabled && consent === false && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/5 px-3.5 py-3">
-          <p className="text-[11px] font-bold leading-relaxed text-amber-200">
-            وضع الخصوصية المحلي مفعّل — محادثتك لا تُرسل لأي خدمة خارجية، والتحليل السياقي من قواعد درعك المحلية.
-          </p>
-          <Button type="button" size="sm" variant="outline" onClick={() => toggleConsent(true)} className="shrink-0 gap-1.5 text-xs font-extrabold">
-            <ShieldCheck className="size-3.5" aria-hidden />
-            أوافق على إثراء الأسئلة التعليمية العامة
-          </Button>
-        </div>
-      )}
-      {engine === "openai" && !qwen.enabled && consent === true && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-2.5">
-          <p className="text-[11px] font-bold leading-relaxed text-emerald-200/90">
-            موافقتك تسمح بإرسال سؤال تعليمي عام ثابت فقط إلى النموذج الخارجي إن كان متاحاً. لا تُرسل نصوص محادثتك أو بلاغاتك عبر هذا المساعد؛ الحالات الشخصية محلية.
-          </p>
-          <Button type="button" size="sm" variant="outline" onClick={() => toggleConsent(false)} className="shrink-0 text-xs font-extrabold">
-            رجوع للوضع المحلي
-          </Button>
-        </div>
-      )}
-
-      {/* اقتراحات */}
-      {messages.length <= 1 && !loading && (
-        <div>
-          <p className="mb-2 text-xs font-bold text-muted-foreground">جرّب أن تبدأ بأحد هذه الأسئلة:</p>
-          <div className="flex flex-wrap gap-2">
-            {SUGGESTIONS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => void send(s)}
-                className="rounded-full border border-cyan-500/30 bg-cyan-500/5 px-3 py-1.5 text-xs font-bold text-cyan-200 transition-colors hover:bg-cyan-500/15"
-              >
-                {s}
-              </button>
-            ))}
+          <div className="flex gap-1.5">
+            <Button type="button" size="sm" variant="ghost" onClick={() => void session.refreshStatus()} disabled={state.busy} className="gap-1.5 text-xs" aria-label="تحديث حالة المساعد"><RefreshCw size={14} aria-hidden /><span className="hidden sm:inline">الحالة</span></Button>
+            <Button type="button" size="sm" variant="outline" onClick={reset} disabled={!state.turns.length && !state.draft} className="gap-1.5 text-xs"><RotateCcw size={14} aria-hidden />محادثة جديدة</Button>
           </div>
         </div>
-      )}
+        {!configured && state.provider.state !== "checking" && <p className="mt-3 rounded-xl border border-amber-400/25 bg-amber-400/5 px-3 py-2 text-xs leading-6 text-amber-200">يمكنك كتابة سؤالك والاحتفاظ به هنا حتى تتاح الخدمة. لن يظهر رد مولّد قبل اتصال النموذج الفعلي.</p>}
+      </div>
 
-      {/* مربع الإدخال */}
-      <div className="flex items-end gap-2">
-        <Textarea
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="اكتب سؤالك أو احكِ بحالتك… (Enter للإرسال، Shift+Enter لسطر جديد)"
-          rows={2}
-          maxLength={2000}
-          disabled={loading}
-          className="min-h-[52px] flex-1 resize-none text-sm"
-          aria-label="نص رسالتك للمساعد"
-        />
-        <Button
-          type="button"
-          onClick={() => void send()}
-          disabled={loading || !input.trim()}
-          className="h-[52px] gap-2 bg-primary px-5 font-extrabold text-primary-foreground hover:bg-primary/90"
-          aria-label="إرسال الرسالة"
+      <div className={`rounded-xl border p-3.5 ${state.consent ? "border-cyan-500/25 bg-cyan-500/5" : "border-amber-400/30 bg-amber-400/5"}`}>
+        <label htmlFor="chat-groq-consent" className="flex cursor-pointer items-start gap-2.5">
+          <input id="chat-groq-consent" type="checkbox" checked={state.consent} onChange={event => session.setConsent(event.target.checked)} className="mt-1 size-4 shrink-0 accent-cyan-400" />
+          <span className="text-xs leading-6 text-foreground"><strong>أوافق على إرسال رسائلي وسياق المحادثة الأخير إلى Groq لتوليد الرد.</strong> هذه معالجة خارج درعك، وتخضع لسياسات مزوّد الخدمة. لا ترسل كلمات مرور أو رموز تحقق أو صوراً خاصة أو بيانات تعريفية حساسة.</span>
+        </label>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 ps-6 text-[11px] leading-5 text-muted-foreground">
+          <p>درعك لا يحفظ نص هذه المحادثة في قاعدة البيانات. تبقى الرسائل في ذاكرة الصفحة، وتُمسح عند تحديثها. يمكنك إلغاء الموافقة في أي وقت.</p>
+          <button type="button" onClick={() => navigate("help")} className="inline-flex min-h-9 items-center gap-1.5 font-bold text-cyan-300 hover:underline"><LockKeyhole size={13} aria-hidden />تجهيز بلاغ دون إرسال إلى نموذج خارجي</button>
+        </div>
+      </div>
+
+      <div className="relative">
+        <div
+          ref={scrollRef}
+          onScroll={() => {
+            const container = scrollRef.current;
+            if (!container) return;
+            followRef.current = container.scrollHeight - container.scrollTop - container.clientHeight < 90;
+            setAwayFromBottom(!followRef.current);
+          }}
+          className="custom-scrollbar max-h-[min(60dvh,640px)] min-h-[280px] space-y-5 overflow-y-auto rounded-2xl border border-border bg-background/60 p-3.5 sm:p-5"
+          role="log"
+          aria-live="off"
+          aria-label="رسائل المحادثة"
+          tabIndex={0}
         >
-          {loading ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <SendHorizonal className="size-4" aria-hidden />}
-          إرسال
-        </Button>
+          {!state.turns.length && <div className="mx-auto flex max-w-xl flex-col items-center py-8 text-center">
+            <span className="mb-4 flex size-14 items-center justify-center rounded-2xl border border-cyan-400/30 bg-cyan-400/10 text-cyan-300"><BookOpen size={27} aria-hidden /></span>
+            <h3 className="text-lg font-extrabold">ما الذي تود فهمه اليوم؟</h3>
+            <p className="mt-2 text-sm leading-7 text-muted-foreground">اسأل بالعربية كما تتحدث عادةً. يمكننا تبسيط فكرة، تعلّم مهارة، تحسين نص، أو مناقشة خطوات الحماية الرقمية.</p>
+            <div className="mt-5 grid w-full grid-cols-2 gap-2">
+              {SUGGESTIONS.map(suggestion => <button key={suggestion.label} type="button" onClick={() => { session.setDraft(suggestion.text); textareaRef.current?.focus(); }} className="min-h-11 rounded-xl border border-cyan-500/25 bg-cyan-500/5 px-3 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/15">{suggestion.label}</button>)}
+            </div>
+          </div>}
+          {state.turns.map((turn, index) => <div key={turn.id} className="space-y-4">
+            <div className="flex flex-row-reverse items-start gap-2.5">
+              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 ring-1 ring-emerald-500/30"><User size={16} className="text-emerald-300" aria-hidden /></span>
+              <div className="min-w-0 max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-tl-sm border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-sm leading-7 [overflow-wrap:anywhere]" dir="auto">{turn.question}</div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-cyan-500/15 ring-1 ring-cyan-500/30"><Bot size={16} className="text-cyan-300" aria-hidden /></span>
+              <div className="min-w-0 flex-1 space-y-2">
+                {turn.answer && <div className="rounded-2xl rounded-tr-sm border border-cyan-500/25 bg-cyan-500/5 px-3.5 py-3"><ChatMarkdown content={turn.answer} />{turn.state === "streaming" && <span className="mt-1 inline-block h-4 w-1 animate-pulse rounded bg-cyan-300" aria-hidden />}</div>}
+                {turn.state === "waiting" && <p className="flex items-center gap-2 px-2 py-3 text-xs text-cyan-200"><Loader2 className="size-4 animate-spin" aria-hidden />بانتظار أول جزء من الرد…</p>}
+                {turn.state === "stopped" && <p className="text-xs leading-6 text-amber-200">{turn.answer ? "أوقفتَ الرد. النص أعلاه غير مكتمل، ولن يدخل في سياق الرسائل التالية." : "أوقفتَ الطلب قبل وصول الرد. يمكنك إعادة المحاولة."}</p>}
+                {turn.state === "error" && <div role="alert" className="rounded-xl border border-red-400/30 bg-red-400/5 px-3 py-2 text-xs leading-6 text-red-200">
+                  <p>{turn.error?.message}</p>
+                  {turn.answer && <p>النص أعلاه جزء غير مكتمل؛ لا يُستخدم في سياق الرسائل التالية.</p>}
+                  {turn.error?.requestId && <p className="mt-1 break-all text-[10px] text-muted-foreground">مرجع الطلب: <bdi>{turn.error.requestId}</bdi></p>}
+                </div>}
+                {turn.state === "truncated" && <p className="text-xs leading-6 text-amber-200">توقف الرد عند حد الطول، ولم يكتمل الشرح. اطلب متابعة الجزء الذي تحتاجه، وأعد ذكر الموضوع إذا كان الحوار طويلاً.</p>}
+                {turn.contextTrimmed && <p className="text-[11px] leading-5 text-muted-foreground">استُخدم الجزء الأحدث من المحادثة ضمن حد السياق. أعد ذكر أي تفاصيل قديمة ما زالت مهمة.</p>}
+                {turn.meta?.redacted && <p className="text-[11px] leading-5 text-amber-200">أُزيلت أنماط تشبه بيانات دخول أو رموزاً سرية قبل الإرسال. تجنّب كتابة الأسرار في المحادثة.</p>}
+                <div className="flex flex-wrap items-center gap-2">
+                  {turn.state === "complete" && <span className="inline-flex items-center gap-1 text-[10px] text-cyan-200"><Check size={12} aria-hidden />اكتمل الرد عبر Groq</span>}
+                  {turn.answer && turn.state !== "streaming" && <CopyAnswer content={turn.answer} />}
+                  {index === state.turns.length - 1 && (turn.state === "error" || turn.state === "stopped") && <RetryAnswer key={`${turn.id}-${turn.error?.retryAt ?? 0}`} turn={turn} onRetry={retry} disabled={state.busy || !state.consent || !configured} />}
+                </div>
+              </div>
+            </div>
+          </div>)}
+        </div>
+        {awayFromBottom && <button type="button" onClick={() => { followRef.current = true; setAwayFromBottom(false); const container = scrollRef.current; if (container) container.scrollTop = container.scrollHeight; }} className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-cyan-400/40 bg-card px-3 py-2 text-xs font-bold text-cyan-200 shadow-lg"><ArrowDown size={14} aria-hidden />آخر الرسائل</button>}
       </div>
 
-      <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
-        <ShieldCheck className="size-3.5" aria-hidden />
-        إجابات المساعد إرشادية عامة — لا تعتبر تشخيصاً نهائياً لحالتك، وفي حالات الخطر البدني تواصل مع الجهات الأمنية المحلية فوراً.
-      </p>
+      <div className="rounded-2xl border border-cyan-500/25 bg-card p-3">
+        <div className="flex items-end gap-2">
+          <Textarea
+            ref={textareaRef}
+            value={state.draft}
+            onChange={event => session.setDraft(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); } }}
+            placeholder="اكتب سؤالك…"
+            rows={2}
+            maxLength={CHAT_LIMITS.maxUserChars}
+            dir="auto"
+            className="max-h-48 min-h-[56px] flex-1 resize-y border-0 bg-transparent text-sm shadow-none focus-visible:ring-cyan-400/40"
+            aria-label="رسالتك إلى مساعد درعك"
+            aria-describedby="chat-composer-hint"
+          />
+          {state.busy
+            ? <Button type="button" onClick={session.stop} variant="outline" className="h-12 gap-1.5 border-cyan-400/40 px-3 text-cyan-200 sm:px-4"><Square size={14} aria-hidden />إيقاف الرد</Button>
+            : <Button type="button" onClick={send} disabled={!canSend} className="h-12 gap-1.5 bg-primary px-4 font-extrabold text-primary-foreground hover:bg-primary/90" aria-label="إرسال الرسالة"><SendHorizonal size={16} aria-hidden />إرسال</Button>}
+        </div>
+        <div id="chat-composer-hint" className="mt-2 flex flex-wrap justify-between gap-1 px-1 text-[10px] leading-5 text-muted-foreground"><span>{!state.consent ? "فعّل الموافقة أعلاه قبل الإرسال. يمكنك تجهيز سؤالك الآن." : "Enter للإرسال، Shift + Enter لسطر جديد. يمكنك كتابة سؤالك التالي أثناء الرد."}</span><span dir="ltr">{state.draft.length.toLocaleString("ar")} / {CHAT_LIMITS.maxUserChars.toLocaleString("ar")}</span></div>
+      </div>
+      <p className="flex items-start justify-center gap-1.5 text-center text-[11px] leading-6 text-muted-foreground"><ShieldCheck className="mt-1 size-3.5 shrink-0" aria-hidden />قد يخطئ المساعد؛ تحقّق من المعلومات المهمة. لا ينفّذ بلاغات أو إجراءات خارج المحادثة. عند خطر بدني مباشر، تواصل مع خدمات الطوارئ المحلية.</p>
+      <p className="sr-only" role="status" aria-live="polite">{state.busy ? "يجري توليد الرد، ويمكنك إيقافه." : latest?.state === "complete" ? "اكتمل رد المساعد." : latest?.state === "truncated" ? "توقف الرد عند حد الطول ولم يكتمل الشرح." : latest?.state === "stopped" ? "توقف رد المساعد." : ""}</p>
     </div>
   );
 }

@@ -63,7 +63,7 @@ const TAB_GROUPS: Array<{ label: string; hint: string; tabs: CyberAiTab[] }> = [
 
 export function CyberAiSection() {
   const [tab, setTab] = useState<CyberAiTab>("assistant");
-  const {navigate}=useShell();
+  const {navigate, activeView}=useShell();
   const [engine, setEngine] = useState<EngineChoice>("auto");
 
   // استرجاع اختيار المحرك من جهاز المستخدم (بلا خادم، بلا تتبع) — بعد أول رسم
@@ -99,7 +99,7 @@ export function CyberAiSection() {
     <section id="ai" className="mx-auto w-full max-w-4xl scroll-mt-24 px-3 sm:px-5" aria-labelledby="ai-title">
       <div className="d27-ai-heading">
         <span className="d27-ai-mark"><Bot aria-hidden/></span>
-        <div className="min-w-0"><h2 id="ai-title">مساعد درعك الذكي</h2><p dir="ltr" className="text-xs font-bold text-primary">DERAAK AI</p><p className="mt-1 text-sm text-muted-foreground">مساعدك الأساسي للتعامل مع الابتزاز والتهديد الإلكتروني، وخطوات الحماية المناسبة لحالتك.</p></div>
+        <div className="min-w-0"><h2 id="ai-title">مساعد درعك الذكي</h2><p dir="ltr" className="text-xs font-bold text-primary">DERAAK AI</p><p className="mt-1 text-sm text-muted-foreground">محادثة بالعربية للتعلّم والكتابة وفهم الأفكار، مع إرشاد للحماية الرقمية عند الحاجة.</p></div>
       </div>
       <div className="d27-ai-actions">
         <button type="button" onClick={()=>setTab("assistant")} aria-pressed={tab==="assistant"}><Bot size={17} aria-hidden/>المحادثة</button>
@@ -107,7 +107,7 @@ export function CyberAiSection() {
         <button type="button" onClick={()=>navigate("help")}><ShieldCheck size={17} aria-hidden/>تجهيز البلاغ خطوة بخطوة</button>
       </div>
       <div className={tab==="assistant"?"mt-4":"hidden"} aria-hidden={tab!=="assistant"} inert={tab!=="assistant"}>
-        <AiAssistant engine={engine} />
+        <AiAssistant active={activeView === "ai" && tab === "assistant"} />
       </div>
       {tab!=="assistant" && <div className="mt-4" role="tabpanel" aria-label={TAB_LABELS[tab]}>
           <button type="button" className="mb-3 text-sm font-bold text-primary" onClick={()=>setTab("assistant")}>العودة إلى محادثة مساعد درعك</button>
@@ -129,10 +129,10 @@ export function CyberAiSection() {
           <p className="text-xs leading-relaxed text-muted-foreground">التحليلات مؤشرات وليست أحكاماً نهائية. المختبر للأصول التي تملكها أو تملك تصريحاً بفحصها فقط.</p>
         </div>
       </details>
-      <details className="d27-extras mb-6">
-        <summary className="d27-ai-summary"><Settings size={17} aria-hidden/> إعدادات محرك المساعد</summary>
-        <div className="pt-3"><EngineSelector value={engine} onChange={chooseEngine}/><p className="mt-2 text-xs leading-relaxed text-muted-foreground">محرك درعك هو الافتراضي. Qwen اختياري داخل المحادثة، وOpenAI لا يُستخدم إلا عند اختياره والموافقة على المعالجة الخارجية وتوفر المفتاح.</p></div>
-      </details>
+      {tab !== "assistant" && <details className="d27-extras mb-6">
+        <summary className="d27-ai-summary"><Settings size={17} aria-hidden/> إعدادات أدوات التحليل المتقدمة</summary>
+        <div className="pt-3"><EngineSelector value={engine} onChange={chooseEngine}/><p className="mt-2 text-xs leading-relaxed text-muted-foreground">هذا الاختيار يخص التحليل الأمني وخطة الحوادث واستخبارات التهديدات. تستخدم المحادثة الأساسية Groq بموافقة مستقلة، ولا تتأثر بهذا الإعداد.</p></div>
+      </details>}
     </section>
   );
 }
