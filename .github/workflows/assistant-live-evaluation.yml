@@ -1,0 +1,58 @@
+name: Collect live assistant evaluation evidence
+
+# Manual opt-in on a reviewed, same-repository candidate. This does not run
+# when code is pushed, a PR is opened, or the existing label is left in place.
+on:
+  pull_request:
+    branches: [main]
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: assistant-live-evaluation
+  cancel-in-progress: false
+
+jobs:
+  collect-evidence:
+    if: >-
+      github.event.label.name == 'assistant-live-evaluation' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DATABASE_URL: file:./scratch.db
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Require the separately configured evaluation credential
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: node -e 'if (!process.env.GROQ_API_KEY?.trim()) { console.error("Add the GROQ_API_KEY repository Actions secret before requesting a live evaluation."); process.exit(1); }'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --legacy-peer-deps --include=dev
+      - run: npm run db:generate
+      - run: npm run build
+      - name: Collect real answers on an isolated local candidate
+        id: live
+        timeout-minutes: 25
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ASSISTANT_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/run-assistant-evaluation-ci.mjs
+      - name: Preserve evidence for manual Arabic quality review
+        if: always() && steps.live.outputs.report_ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: assistant-live-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/assistant-live-evaluation/report.json
+            artifacts/assistant-live-evaluation/run-context.json
+          if-no-files-found: ignore
+          retention-days: 7
