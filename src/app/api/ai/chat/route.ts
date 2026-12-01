@@ -1,115 +1,159 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { checkAiRateShared, type AiRateKind } from "@/lib/ai/rate-limit";
-import { ASSISTANT_SYSTEM } from "@/lib/ai/prompts";
-import { chatTextE, sanitizeText } from "@/lib/ai/zai";
-import { publicDialogue } from "@/lib/ai/public-dialogue";
 import { getIP } from "@/lib/auth/ip";
+import { sameOriginOk } from "@/lib/auth/session";
+import { readBoundedJson, RequestBodyError } from "@/lib/security/request-body";
+import { CHAT_CONSENT_VERSION, CHAT_LIMITS, ChatInputError, prepareChatHistory } from "@/lib/ai/chat-contract";
+import { AssistantProviderError, getAssistantConfig, openAssistantStream } from "@/lib/ai/assistant-provider";
+import { checkAssistantBudget, claimAssistantSlot } from "@/lib/ai/assistant-limits";
 import { recordAiCall, recordAiReject } from "@/lib/ai/metrics";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-/**
- * POST /api/ai/chat — المساعد الذكي.
- *
- * خصوصية (v3.4.3):
- * - المحادثة لا تُخزَّن على الخادم إطلاقاً — تمر في الذاكرة وتضيع بعد الرد.
- * - الموافقة خادمية الآن: consent:false يعني محركاً محلياً حصراً — لا يرسل
- *   المحتوى لمزوّد خارجي مهما كان، ويعلن ذلك بصدق في الرد.
- * - الحدود المشتركة: المساعدة الطارئة «ناعمة» — تعطل الخلفية المشتركة
- *   يخفض للوضع المحدود (degraded) ولا يقطع المساعدة.
- */
-const bodySchema = z.object({
-  messages: z
-    .array(
-      z.object({
-        role: z.enum(["user", "assistant"]),
-        content: z.string().min(1).max(2000),
-      }),
-    )
-    .min(1)
-    .max(14),
-  /** اختيار محرك الذكاء الاصطناعي — تلقائي افتراضياً */
-  engine: z.enum(["auto", "zai", "openai"]).default("auto"),
-  /** v3.4.3 — موافقة صريحة على إرسال المحتوى لخدمة نموذج خارجي. false/الغياب = محلي حصراً */
-  consent: z.boolean().default(false),
-  /** Opt-in browser model, no server-side external provider call. */
-  browserModel: z.boolean().default(false),
-});
+const inputSchema = z.object({
+  messages: z.unknown(),
+  consent: z.literal(true),
+  consentVersion: z.literal(CHAT_CONSENT_VERSION),
+}).strict();
 
-function bad(message: string, status = 400) {
-  return NextResponse.json({ error: message }, { status });
-}
+/** Actual model conversation. No local rules impersonate model responses.
+ * No transcripts are stored or logged; only aggregate outcome counters exist. */
+export async function POST(request: NextRequest) {
+  const requestId = randomUUID();
+  const bad = (error: string, code: string, status: number, retryAfterSec?: number) => NextResponse.json(
+    { error, code, requestId, ...(retryAfterSec ? { retryAfterSec } : {}) },
+    { status, headers: {
+      "Cache-Control": "private, no-store, max-age=0",
+      "Referrer-Policy": "no-referrer",
+      ...(retryAfterSec ? { "Retry-After": String(retryAfterSec) } : {}),
+    } },
+  );
+  const failed = (error: unknown) => {
+    if (error instanceof AssistantProviderError) return bad(error.message, error.code, error.status, error.retryAfterSec);
+    return bad("تعذر تشغيل المساعد مؤقتًا. أعد المحاولة لاحقًا.", "assistant_unavailable", 503);
+  };
 
-export async function POST(request: Request) {
-  const ip = getIP(request);
-  const rate = await checkAiRateShared(ip, "chat" as AiRateKind);
-  if (!rate.allowed) {
-    recordAiReject("chat", "rate-limit");
-    return bad(`طلبات كثيرة — انتظر ${rate.retryAfterSec ?? 60} ثانية ثم أعد السؤال`, 429);
+  if (!sameOriginOk(request, { allowMissingOrigin: true })) {
+    void request.body?.cancel().catch(() => undefined);
+    return bad("مصدر الطلب غير مسموح.", "invalid_origin", 403);
+  }
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
+    void request.body?.cancel().catch(() => undefined);
+    return bad("أرسل السؤال بصيغة JSON.", "invalid_content_type", 415);
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  let input: unknown;
+  try { input = await readBoundedJson(request, CHAT_LIMITS.requestBytes); }
+  catch (error) {
     recordAiReject("chat", "validation");
-    return bad("بيانات غير صالحة");
+    return bad(error instanceof RequestBodyError ? error.message : "الطلب غير صالح.", "invalid_request",
+      error instanceof RequestBodyError ? error.status : 400);
   }
-  const parsed = bodySchema.safeParse(body);
+  const parsed = inputSchema.safeParse(input);
   if (!parsed.success) {
     recordAiReject("chat", "validation");
-    return bad(parsed.error.issues[0]?.message ?? "بيانات غير صالحة");
+    return bad("راجع السؤال ووافق على معالجة المحادثة لدى مزود المساعد قبل الإرسال.", "invalid_request", 400);
+  }
+  let prepared: ReturnType<typeof prepareChatHistory>;
+  try { prepared = prepareChatHistory(parsed.data.messages); }
+  catch (error) {
+    recordAiReject("chat", "validation");
+    return bad(error instanceof ChatInputError ? error.message : "المحادثة غير صالحة.", "invalid_history", 400);
+  }
+  if (!getAssistantConfig().configured) {
+    recordAiReject("chat", "disabled");
+    return bad("المساعد غير مفعّل بعد. يحتاج مسؤول المنصة إلى إكمال إعداد الخدمة.", "not_configured", 503);
   }
 
-  // Bounded history; the client retains the first user turn plus recent turns.
-  const history = parsed.data.messages
-    .slice(-14)
-    .map((m) => ({ role: m.role, content: sanitizeText(m.content, 2000) }))
-    .filter((m) => m.content.length > 0);
-  if (history.at(-1)?.role !== "user") return bad("اكتب سؤالك أولاً");
+  const rate = await checkAssistantBudget(getIP(request));
+  if (!rate.allowed) {
+    recordAiReject("chat", "rate-limit");
+    return bad(
+      rate.unavailable ? "المساعد متوقف مؤقتًا؛ تعذر التحقق من حدود الاستخدام." : "بلغت المحادثة حد الاستخدام المتاح. انتظر ثم أعد المحاولة.",
+      rate.unavailable ? "limiter_unavailable" : "rate_limit",
+      rate.unavailable ? 503 : 429,
+      rate.retryAfterSec ?? 60,
+    );
+  }
+  const release = claimAssistantSlot();
+  if (!release) return bad("المساعد مشغول الآن. أعد المحاولة بعد قليل.", "busy", 503, 10);
 
-  const local = await publicDialogue(history);
-  // Browser mode never invokes an external model. Only a fixed educational
-  // prompt may be returned for optional generation on the user's own device.
-  // Never send a public incident transcript to an external service via this
-  // route. Consent enables only a fixed, generic educational question.
-  const externalAllowed = !parsed.data.browserModel && parsed.data.engine === "openai" && parsed.data.consent && !!local.educationalPrompt;
-  if (!externalAllowed) {
-    recordAiCall("chat", { mode: "local" });
-    return NextResponse.json({
-      reply: local.reply,
-      mode: "local",
-      engine: "local",
-      consentLocal: true,
-      ...(parsed.data.browserModel && local.browserPrompt ? { browserPrompt: local.browserPrompt } : {}),
-      note: "رد سياقي من قواعد درعك المحلية — لم يُرسل نص محادثتك إلى نموذج خارجي. ليس نموذجاً لغوياً توليدياً.",
-    });
+  let connection: Awaited<ReturnType<typeof openAssistantStream>>;
+  try { connection = await openAssistantStream(prepared.messages, { signal: request.signal }); }
+  catch (error) {
+    release();
+    recordAiReject("chat", "external-failed");
+    return failed(error);
   }
 
-  const res = await chatTextE(
-    [{ role: "system", content: ASSISTANT_SYSTEM }, { role: "user", content: local.educationalPrompt! }],
-    32_000,
-    parsed.data.engine,
-  );
-
-  if (res) {
-    recordAiCall("chat", { mode: "ai" });
-    return NextResponse.json({ reply: res.text, mode: "ai", engine: res.engine, note: "أُرسل سؤال تعليمي عام ثابت فقط، وليس نص محادثتك." });
-  }
-
-  // المسار التجريبي — محرك قواعد محلي مع إعلان صادق يوضح سبب عدم توفر المطلوب
-  recordAiCall("chat", { mode: "local" });
-  const note =
-    parsed.data.engine === "openai"
-      ? "رد من محرك قواعد محلي (وضع تجريبي) — خدمة OpenAI غير متاحة: إما أن المفتاح OPENAI_API_KEY غير مضبوط على الخادم أو أن الطلب فشل."
-      : "رد من محرك قواعد محلي (وضع تجريبي) — خدمة النموذج اللغوي غير متاحة حالياً.";
-  return NextResponse.json({
-    reply: local.reply,
-    mode: "local",
-    engine: "local",
-    consentLocal: true,
-    note,
-    ...(rate.degraded ? { degraded: true } : {}),
+  const encoder = new TextEncoder();
+  let closed = false;
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    connection.cancel();
+    release();
+  };
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const emit = (event: string, data: unknown) => {
+        if (closed) return;
+        try { controller.enqueue(encoder.encode("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n")); }
+        catch { closed = true; cleanup(); }
+      };
+      const heartbeat = setInterval(() => {
+        if (closed) return;
+        try { controller.enqueue(encoder.encode(": keep-alive\n\n")); }
+        catch { closed = true; cleanup(); }
+      }, 10_000);
+      emit("meta", {
+        provider: "groq", model: connection.model, requestId,
+        contextTrimmed: prepared.contextTrimmed, redacted: prepared.redacted,
+      });
+      void (async () => {
+        let completed = false;
+        try {
+          for await (const event of connection.events) {
+            if (closed) break;
+            if (event.type === "delta") emit("delta", { text: event.text });
+            else {
+              completed = true;
+              emit("done", { finishReason: event.finishReason, requestId });
+              recordAiCall("chat", { mode: "ai" });
+              break;
+            }
+          }
+          if (!closed && !completed) throw new AssistantProviderError("انقطع الرد قبل اكتماله. يمكنك إعادة المحاولة.", "incomplete_stream", 502);
+        } catch (error) {
+          if (!closed) {
+            const failure = error instanceof AssistantProviderError ? error :
+              new AssistantProviderError("انقطع اتصال المساعد. يمكنك إعادة المحاولة.", "incomplete_stream", 502);
+            emit("error", {
+              error: failure.message, code: failure.code, requestId,
+              ...(failure.retryAfterSec ? { retryAfterSec: failure.retryAfterSec } : {}),
+            });
+            if (failure.code !== "cancelled") recordAiReject("chat", "external-failed");
+          }
+        } finally {
+          clearInterval(heartbeat);
+          if (!closed) {
+            closed = true;
+            try { controller.close(); } catch { /* The browser may have disconnected. */ }
+          }
+          cleanup();
+        }
+      })();
+    },
+    cancel() { closed = true; cleanup(); },
   });
+  return new Response(body, { headers: {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "private, no-store, max-age=0, no-transform",
+    "X-Accel-Buffering": "no",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+  } });
 }

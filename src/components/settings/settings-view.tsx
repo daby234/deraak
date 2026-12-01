@@ -525,8 +525,8 @@ export function SettingsView() {
         <p className="kicker">الحساب والتفضيلات</p>
         <h2 className="mt-2 text-2xl font-extrabold text-foreground sm:text-3xl">الإعدادات</h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          قائمة بسيطة تتحكم بكل ما يخصك: حساب درعك، هويتك المجهولة، وتفضيلات الأمان —
-          ثلاثة حقول فقط لحسابك، وكل ما يخصك يبقى على جهازك وعلى خادم درعك حصراً.
+          تحكّم بحساب درعك، ومعرّف جهازك، وتفضيلات الأمان.
+          تحتاج المحادثة الذكية موافقتك قبل إرسال رسائلك وسياقها إلى Groq للمعالجة الخارجية.
         </p>
       </div>
 
@@ -849,11 +849,11 @@ export function SettingsView() {
           <ul className="space-y-2 text-xs leading-relaxed text-muted-foreground">
             <li className="flex items-start gap-2">
               <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-400" aria-hidden />
-              لا توجد حسابات ولا كوكيز تتبّع — فحوصاتك مرتبطة بمعرّف مجهول بلا هوية، محفوظ على جهازك.
+              الحساب اختياري للخدمات العامة. عند تسجيل الدخول نستخدم كوكيز الجلسة لحماية حسابك؛ وترتبط بعض الفحوصات بمعرّف مجهول محفوظ على جهازك.
             </li>
             <li className="flex items-start gap-2">
               <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-400" aria-hidden />
-              محادثات CYBER AI وتحليلاته لا تُخزَّن على الخادم إطلاقاً — تُعالج ثم تُنسى.
+              لا يحفظ درعك نص المحادثة الذكية في قاعدة البيانات. بعد موافقتك تُرسل الرسائل وسياقها الأخير إلى Groq لتوليد الرد، وتخضع معالجتها لسياسات المزوّد. تبقى نسخة الصفحة في الذاكرة حتى تحديثها؛ تجهيز البلاغ الخاص مسار مستقل.
             </li>
             <li className="flex items-start gap-2">
               <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-400" aria-hidden />

@@ -33,8 +33,8 @@ export async function GET(req: Request) {
     {
       app: "deraak",
       version: APP_VERSION_NUM,
-      buildTime: "2026-12-01T14:53:42Z", // Release metadata, not the server's current time.
-      changelog: "v3.7.2 — تعزيز حماية الحسابات والمصادقة الثنائية، وتشفير البيانات الخاصة، وتحسين حفظ الأدلة واستعادة تأكيد البلاغ، وإصلاح فحص الروابط والتحديثات والواجهات.",
+      buildTime: "2026-12-01T16:20:00Z", // Candidate metadata, not the server's current time.
+      changelog: "v3.8.0 — إعادة بناء المساعد بمحادثة سياقية متدفقة، وإزالة التكامل السابق، وتحسين الإيقاف وإعادة المحاولة والخصوصية. تشغيل النموذج يتطلب تهيئة الخدمة والتحقق الحي.",
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );

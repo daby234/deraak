@@ -116,7 +116,7 @@ export function CyberAiDashboard({ onNavigate }: { onNavigate: (t: CyberAiTab) =
         const data = (await res.json()) as EngineStatus;
         if (alive) setStatus(data);
       } catch {
-        if (alive) setStatus({ overall: "unavailable", overallLabel: "محرك قواعد محلي (وضع تجريبي)", vision: false });
+        if (alive) setStatus({ overall: "unavailable", overallLabel: "تعذر الحصول على حالة المساعد", vision: false });
       } finally {
         if (alive) setStatusLoading(false);
       }

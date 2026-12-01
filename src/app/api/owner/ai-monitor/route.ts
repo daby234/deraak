@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { ownerFromRequest } from "@/lib/auth/owner-auth";
 import { noStore } from "@/lib/auth/admin-auth";
 import { getAiStatus } from "@/lib/ai/status";
-import { geminiPilotConfig } from "@/lib/ai/gemini-pilot";
 import { snapshotAiMetrics } from "@/lib/ai/metrics";
 import { labActiveEnabled } from "@/lib/lab/lab";
 import { db } from "@/lib/db";
@@ -14,7 +13,7 @@ export const dynamic = "force-dynamic";
  * GET /api/owner/ai-monitor — لوحة مراقبة الذكاء الاصطناعي للمالك (v3.4.3).
  *
  * ما يعرضه (بلا أي محتوى ضحايا أو مستخدمين):
- * - حالة المحركات (فحص عميق مصغّر مؤقت 120 ثانية — صادق بأربع حالات).
+ * - حالة تهيئة المحركات دون إجراء طلب توليد عند فتح اللوحة.
  * - عدادات الاستخدام لكل أداة: إجمالي/نموذج/محلي/رفض — من العملية الحالية
  *   مع ملاحظة صدق صريحة أنها تقريب تشغيلي.
  * - حالة المختبر الأخلاقي (مفتاح الإيقاف) + آخر أحداث الحدث (بلا محتوى).
@@ -69,7 +68,6 @@ export async function GET(req: NextRequest) {
   return noStore(
     NextResponse.json({
       status,
-      geminiPilot: geminiPilotConfig(),
       metrics,
       lab: { enabled: labEnabled, events: labEvents, authorizations: labAuthorizations, degraded },
     }),

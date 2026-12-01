@@ -1,48 +1,49 @@
-/** Status of the optional explicit text provider. No automatic paid probes. */
-import { hasOpenAI, openaiModel } from "@/lib/ai/openai";
+import { getAssistantConfig } from "@/lib/ai/assistant-provider";
+import { CHAT_CONSENT_VERSION, CHAT_LIMITS } from "@/lib/ai/chat-contract";
 
 export type EngineState = "configured" | "responding" | "degraded" | "unavailable";
 export interface EngineReport {
-  engine: "openai";
+  engine: "groq";
   state: EngineState;
   label: string;
   model?: string;
   note?: string;
 }
 export interface AiStatusReport {
+  provider: "groq";
+  model: string;
+  configured: boolean;
+  state: "configured" | "unavailable";
   overall: EngineState;
   overallLabel: string;
   cached: boolean;
   checkedAt: string;
   engines: EngineReport[];
-  vision: boolean;
-  deep: boolean;
+  vision: false;
+  deep: false;
   deepSupported: false;
+  consentVersion: string;
+  limits: typeof CHAT_LIMITS;
+  capabilities: { text: true; context: true; streaming: true; webSearch: false; attachments: false };
 }
 
-/** Checking configuration is free and does not transmit any content.
- * A real response is never claimed solely because an API key exists. */
-export async function getAiStatus(_deep: boolean): Promise<AiStatusReport> {
-  const configured = hasOpenAI();
+/** Configuration is not proof of a successful model call. The streamed response
+ * and the separate evaluation report establish actual behavior. No paid probe. */
+export async function getAiStatus(_deep = false): Promise<AiStatusReport> {
+  const config = getAssistantConfig();
+  const state = config.configured ? "configured" : "unavailable";
   return {
-    overall: configured ? "configured" : "unavailable",
-    overallLabel: configured
-      ? "المحرك المحلي هو الافتراضي — OpenAI اختياري ومهيأ دون فحص حي"
-      : "محرك درعك المحلي — لا خدمة نصية خارجية مهيأة",
-    cached: false,
-    checkedAt: new Date().toISOString(),
+    ...config, state, overall: state,
+    overallLabel: config.configured ? "إعداد المساعد مكتمل — الاتصال يُختبر عند إرسال السؤال" : "المساعد بانتظار إعداد الخدمة",
+    cached: false, checkedAt: new Date().toISOString(),
     engines: [{
-      engine: "openai",
-      state: configured ? "configured" : "unavailable",
-      label: "OpenAI GPT (اختياري)",
-      model: openaiModel(),
-      note: configured ? "لا استدعاء تلقائياً — لم يُجرَ فحص مدفوع" : "غير مهيأ",
+      engine: "groq", state, label: "مساعد درعك", model: config.model,
+      note: config.configured ? "تهيئة فقط؛ لا تثبت الاستجابة أو جودة الإجابات." : "لم يُضبط مفتاح الخدمة الجديد.",
     }],
-    vision: false,
-    deep: false,
-    deepSupported: false,
+    vision: false, deep: false, deepSupported: false,
+    consentVersion: CHAT_CONSENT_VERSION, limits: CHAT_LIMITS,
+    capabilities: { text: true, context: true, streaming: true, webSearch: false, attachments: false },
   };
 }
 
-/** Historical compatibility: no cache is used now. */
-export function invalidateStatusCache(): void {}
+export function invalidateStatusCache(): void { /* No provider or transcript cache. */ }
