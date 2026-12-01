@@ -1,4 +1,5 @@
 import { hash as argon2Hash, verify as argon2Verify } from "@node-rs/argon2";
+import { randomBytes } from "node:crypto";
 
 const ARGON2_OPTS = {
   algorithm: 2 as const, // Argon2id
@@ -19,6 +20,15 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   } catch {
     return false;
   }
+}
+
+let dummyHash: Promise<string> | undefined;
+/** Keep an unknown account on the same Argon2 verification path. */
+export async function verifyLoginPassword(password: string, encoded: string | null | undefined): Promise<boolean> {
+  const usable = Boolean(encoded?.startsWith("$argon2"));
+  const target = usable ? encoded! : await (dummyHash ??= hashPassword(randomBytes(32).toString("hex")));
+  const matched = await verifyPassword(password, target);
+  return usable && matched;
 }
 
 export interface PasswordPolicy {

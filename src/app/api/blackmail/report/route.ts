@@ -1,14 +1,16 @@
 import { NextResponse, NextRequest } from "next/server";
 import { z } from "zod";
-import { db } from "@/lib/db";
 import { checkSubmitRate } from "@/lib/blackmail/rate-limit";
 import { generateAccessCode, generateReference, sha256Hex } from "@/lib/blackmail/crypto";
 import { generateDeletionPin, hashDeletionPin } from "@/lib/blackmail/pin";
-import { BLACKMAIL_CATEGORIES, BLACKMAIL_PLATFORMS, CONTACT_PREFS } from "@/lib/blackmail/constants";
+import { BLACKMAIL_CATEGORIES, BLACKMAIL_PLATFORMS } from "@/lib/blackmail/constants";
 import { localRiskAssessment, LEVEL_LABELS } from "@/lib/ai/engines";
 import { currentUser } from "@/lib/auth/session";
 import { getIP, ipHash } from "@/lib/auth/ip";
 import { ipBanGuard } from "@/lib/auth/ipban";
+import { randomBytes } from "node:crypto";
+import { readBoundedJson, RequestBodyError } from "@/lib/security/request-body";
+import { recoverSubmission, saveSubmission, submissionIdentity, SubmissionError } from "@/lib/blackmail/submissions";
 
 export const runtime = "nodejs";
 
@@ -16,11 +18,12 @@ export const runtime = "nodejs";
  * POST /api/blackmail/report — استلام بلاغ ابتزاز سرّي/مجهول.
  *
  * ضمانات التصميم:
- * - لا اسم ولا رقم هاتف: الحقول المعرفة لا تسمح أصلاً بإرسالهما.
- * - رمز التتبع يُخزَّن hash فقط ويُعرض على صاحب البلاغ مرة واحدة.
+ * - قناة التواصل اختيارية؛ النصوص الحرة قد تحتوي بيانات شخصية وتُشفّر في التخزين.
+ * - رمز التتبع يُخزَّن كبصمة؛ إيصال استعادة مشفّر لمدة 24 ساعة متاح بمفتاح المحاولة فقط.
  * - البلاغ لا يُنشر ولا يُرسل تلقائياً لأي جهة — يبقى في قاعدة هذه المنصة.
  */
 const bodySchema = z.object({
+  idempotencyKey: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
   category: z.enum(BLACKMAIL_CATEGORIES),
   platform: z.enum(BLACKMAIL_PLATFORMS),
   description: z.string().trim().min(20, "الوصف قصير جداً — 20 حرفاً على الأقل لتتمكن المراجعة من فهم الحالة").max(2000),
@@ -37,7 +40,7 @@ const bodySchema = z.object({
 });
 
 function bad(message: string, status = 400) {
-  return NextResponse.json({ error: message }, { status });
+  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
 }
 
 export async function POST(request: NextRequest) {
@@ -47,25 +50,12 @@ export async function POST(request: NextRequest) {
   if (banReject) return banReject;
 
   const ip = getIP(request);
-  const rate = await checkSubmitRate(ip);
-  if (rate.unavailable) {
-    return NextResponse.json(
-      { error: "خدمة العدّ المشترك غير متاحة مؤقتاً — أعد المحاولة بعد قليل (رفض آمن)" },
-      { status: 503, headers: { "Retry-After": String(rate.retryAfterSec ?? 30) } }
-    );
-  }
-  if (!rate.allowed) {
-    return NextResponse.json(
-      { error: `تجاوزت حد البلاغات المؤقت — حاول بعد ${rate.retryAfterSec ?? 60} ثانية` },
-      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec ?? 60) } }
-    );
-  }
 
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
-    return bad("بيانات غير صالحة");
+    body = await readBoundedJson(request, 32 * 1024);
+  } catch (error) {
+    return bad("بيانات غير صالحة أو أكبر من الحد المسموح", error instanceof RequestBodyError ? error.status : 400);
   }
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
@@ -75,7 +65,7 @@ export async function POST(request: NextRequest) {
 
   // قناة التواصل اختيارية: إن اختار قناة فلا بد من قيمة صالحة، وإن قال «بدون تواصل» نتجاهل أي قيمة
   let contactValue: string | null = null;
-  if (d.contactPref !== "none") {
+  if (d.contactPref === "email" || d.contactPref === "messenger") {
     const v = (d.contactValue ?? "").trim();
     if (!v) return bad("اخترت قناة تواصل — اكتب عنوانها، أو غيّر الاختيار إلى «بدون تواصل»");
     if (d.contactPref === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
@@ -93,24 +83,34 @@ export async function POST(request: NextRequest) {
   // هوية الحساب أولوية على هاش IP كي لا يتصادم حسابان يشتركان في IP في البصمة،
   // ويبقى منع التكرار فعالاً للحساب نفسه. للزائر: هاش IP وفق السياسة الحالية.
   const owner = (await currentUser(request))?.user ?? null;
-  let ownerRef: string | null = owner?.id ?? null;
+  const ownerRef: string | null = owner?.id ?? null;
+  const { idempotencyKey, ...payload } = d;
+  const attempt = submissionIdentity("report", payload, ownerRef, idempotencyKey);
+  try {
+    const previous = await recoverSubmission(attempt);
+    if (previous) return NextResponse.json(previous, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+    return bad(error instanceof SubmissionError ? error.message : "تعذر استعادة تأكيد التقديم الآن", error instanceof SubmissionError ? error.status : 503);
+  }
+  const rate = await checkSubmitRate(ip);
+  if (rate.unavailable) {
+    return NextResponse.json(
+      { error: "خدمة العدّ المشترك غير متاحة مؤقتاً — أعد المحاولة بعد قليل (رفض آمن)" },
+      { status: 503, headers: { "Retry-After": String(rate.retryAfterSec ?? 30) } }
+    );
+  }
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: `تجاوزت حد البلاغات المؤقت — حاول بعد ${rate.retryAfterSec ?? 60} ثانية` },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec ?? 60) } }
+    );
+  }
+
   // v3.5.1 — منع التكرار الخادمي: بصمة (هوية + محتوى) — النقر المزدوج أو
   // إعادة الإرسال على شبكة بطيئة لا يخلق بلاغاً ثانياً متطابقاً. الهوية
   // معرف جلسة أو هاش IP (لا IP خام) — البصمة لا عكسية ولا تُعرض.
   const identity = ownerRef ?? `anon:${(await ipHash(ip)) ?? "x"}`;
   const contentHash = sha256Hex(`${identity}|${d.category}|${d.platform}|${d.description}|${d.suspectHint ?? ""}`);
-  const recentDup = await db.blackmailReport.findFirst({
-    where: { contentHash, createdAt: { gte: new Date(Date.now() - 120_000) } },
-    select: { reference: true, createdAt: true },
-  });
-  if (recentDup) {
-    return NextResponse.json({
-      reference: recentDup.reference,
-      duplicate: true,
-      createdAt: recentDup.createdAt,
-      note: "هذا البلاغ نفسه مُسجل قبل ثوانٍ — لا حاجة لإعادة التقديم. رمزا التتبع والحذف عُرضا مرة واحدة عند الإنشاء الأول واحتفظ بهما.",
-    });
-  }
 
   const accessCode = generateAccessCode();
   const reference = generateReference();
@@ -155,7 +155,17 @@ export async function POST(request: NextRequest) {
 
   try {
     // المالك مستخرج من الجلسة قبل البصمة (v3.6.1) — أي معرف من العميل مُتجاهل
-    const report = await db.blackmailReport.create({
+    const receipt = await saveSubmission(attempt, async (tx) => {
+      // Legacy clients without a retry capability get only a safe duplicate
+      // notice. Recoverable secret receipts require the new random request key.
+      if (!idempotencyKey) {
+        const recentDup = await tx.blackmailReport.findFirst({
+          where: { contentHash, createdAt: { gte: new Date(Date.now() - 120_000) } },
+          select: { reference: true, createdAt: true },
+        });
+        if (recentDup) return { ...recentDup, duplicate: true, note: "هذا البلاغ محفوظ سابقًا — استخدم رموزه التي حفظتها عند الإنشاء." };
+      }
+      const report = await tx.blackmailReport.create({
       data: {
         reference,
         accessHash: sha256Hex(accessCode),
@@ -188,12 +198,10 @@ export async function POST(request: NextRequest) {
 
     // الإحالة المستقبلية — تسجيلها في بوابة الجهة كصف انتظار (بلا أي إرسال فعلي الآن)
     if (d.consentReferral) {
-      try {
-        const seq = (await db.authorityCase.count()) + 1;
         const year = new Date().getFullYear();
-        await db.authorityCase.create({
+        await tx.authorityCase.create({
           data: {
-            refCode: `NC-${year}-${String(seq).padStart(3, "0")}`,
+            refCode: `NC-${year}-${randomBytes(12).toString("hex").toUpperCase()}`,
             title: "إحالة حقيقية بانتظار تفعيل التعاون الرسمي",
             category: d.category,
             platform: d.platform,
@@ -209,15 +217,14 @@ export async function POST(request: NextRequest) {
             ]),
           },
         });
-      } catch (e) {
-        console.error("authority-case-link:", e); // فشل التسجيل لا يعطل تأكيد البلاغ
-      }
     }
-
-    return NextResponse.json({ reference: report.reference, accessCode, deletionPin, createdAt: report.createdAt });
+      return { reference: report.reference, accessCode, deletionPin, createdAt: report.createdAt };
+    });
+    return NextResponse.json(receipt, { headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
   } catch (e) {
-    console.error("blackmail/report:", e);
-    return bad("تعذر حفظ البلاغ الآن — أعد المحاولة", 500);
+    if (e instanceof SubmissionError) return bad(e.message, e.status);
+    console.error("blackmail/report: save failed");
+    return bad("تعذر حفظ البلاغ الآن — احتفظ ببيانات المحاولة وأعد إرسالها", 503);
   }
 }
 

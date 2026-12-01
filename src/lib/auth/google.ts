@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { db } from "@/lib/db";
+import { configuredPublicOrigins } from "@/lib/auth/deploy-config";
 
 /**
  * Google OAuth 2.0 — تدفق كود التفويض مع PKCE (S256) حصراً:
@@ -15,6 +16,18 @@ import { db } from "@/lib/db";
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
+export const GOOGLE_STATE_COOKIE = "deraak_google_state";
+export const GOOGLE_RETURN_COOKIE = "deraak_google_return";
+export const GOOGLE_FLOW_TTL_SECONDS = 15 * 60;
+
+export function googlePublicOrigin(fallback: string): string {
+  return configuredPublicOrigins()[0] ?? new URL(fallback).origin;
+}
+
+export function matchesGoogleState(state: string, browserState: string): boolean {
+  if (!/^[A-Za-z0-9_-]{32}$/.test(state) || !/^[A-Za-z0-9_-]{32}$/.test(browserState)) return false;
+  return timingSafeEqual(Buffer.from(state), Buffer.from(browserState));
+}
 
 export interface GoogleConfig {
   clientId: string;
@@ -26,7 +39,7 @@ export interface GoogleConfig {
 export function googleConfigured(origin: string): GoogleConfig | null {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  if (!clientId || !clientSecret) return null;
+  if (!clientId?.trim() || !clientSecret?.trim()) return null;
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${origin}/api/auth/google/callback`;
   return { clientId, clientSecret, redirectUri };
 }
@@ -74,9 +87,10 @@ export type GoogleExchangeResult =
 /** استبدال الكود بـ ID Token والتحقق الموقّع الكامل — قلب الثقة في التدفق */
 export async function exchangeGoogleCode(cfg: GoogleConfig, code: string, state: string): Promise<GoogleExchangeResult> {
   const flow = await db.oAuthFlow.findUnique({ where: { id: state } });
-  if (!flow) return { ok: false, reason: "invalid-state" };
-  // استهلاك أحادي: يحذف فوراً — الكود نفسه لا يعمل مرتين (replay)
-  await db.oAuthFlow.delete({ where: { id: state } }).catch(() => undefined);
+  const oldest = new Date(Date.now() - GOOGLE_FLOW_TTL_SECONDS * 1000);
+  if (!flow || flow.createdAt <= oldest) return { ok: false, reason: "invalid-state" };
+  const consumed = await db.oAuthFlow.deleteMany({ where: { id: state, createdAt: { gt: oldest } } });
+  if (consumed.count !== 1) return { ok: false, reason: "invalid-state" };
 
   let idToken: string | undefined;
   try {

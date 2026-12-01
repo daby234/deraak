@@ -110,7 +110,7 @@ export function AiEthicalLab() {
 function FileReviewTool() {
   const [file, setFile] = useState<File | null>(null);
   const [mode, setMode] = useState<"code-config" | "email-message">("code-config");
-  const [consent, setConsent] = useState(false);
+  const consent = false;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ReviewResponse | null>(null);
@@ -203,12 +203,7 @@ function FileReviewTool() {
           ))}
         </div>
 
-        <ConsentRow
-          checked={consent}
-          onChange={setConsent}
-          id="lab-review-consent"
-          label="أوافق على قراءة خبير إضافية عبر نموذج ذكاء اصطناعي خارجي — القواعد الساكنة تعمل دائماً محلياً بلا إرسال، والخبير يضيف تعليقاً أعمق (المرفق لا يُخزَّن ولا الأسرار تُكشف له)."
-        />
+        <HonestNote>المراجعة الخارجية غير مفعّلة. يعمل هذا الفحص بالقواعد المحلية دون إرسال محتوى الملفات أو الترويسات إلى نموذج خارجي.</HonestNote>
 
         <div className="mt-3 flex items-center gap-2">
           <Button type="button" onClick={() => void review()} disabled={loading || !file} className="gap-2 bg-primary font-extrabold text-primary-foreground hover:bg-primary/90">
@@ -300,7 +295,7 @@ function DomainTool() {
   const [domain, setDomain] = useState("");
   const [token, setToken] = useState<{ token: string; expiresAt: string } | null>(null);
   const [verified, setVerified] = useState<string | null>(null);
-  const [inspectConsent, setInspectConsent] = useState(false);
+  const inspectConsent = false;
   const [busy, setBusy] = useState<"none" | "issue" | "verify" | "inspect">("none");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<InspectResponse | null>(null);
@@ -420,12 +415,7 @@ function DomainTool() {
             </motion.div>
           )}
 
-          <ConsentRow
-            checked={inspectConsent}
-            onChange={setInspectConsent}
-            id="lab-inspect-consent"
-            label="أوافق على قراءة خبير إضافية عبر نموذج خارجي (تُرسل الترويسات الملاحظة فقط) — التقييم بالقواعد المحلية يعمل دائماً بلا إرسال."
-          />
+          <HonestNote>المراجعة الخارجية غير مفعّلة. يعمل هذا الفحص بالقواعد المحلية دون إرسال محتوى الملفات أو الترويسات إلى نموذج خارجي.</HonestNote>
 
           <Button
             type="button"

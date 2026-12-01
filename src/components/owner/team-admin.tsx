@@ -212,16 +212,17 @@ export function TeamAdmin() {
   const [flash, setFlash] = useState<string | null>(null);
 
   const loadMembers = useCallback(
-    async (p: number) => {
+    async (p: number, signal?: AbortSignal) => {
       setLoading(true);
       setError(null);
       try {
         const params = new URLSearchParams({ mode: "team", page: String(p), roleFilter, statusFilter });
         if (q.trim()) params.set("q", q.trim());
-        const res = await fetch(`/api/owner/team/members?${params}`, { cache: "no-store" });
+        const res = await fetch(`/api/owner/team/members?${params}`, { cache: "no-store", signal });
         const data = (await res.json().catch(() => null)) as
           | { members?: Member[]; invites?: Invite[]; total?: number; pages?: number; error?: string }
           | null;
+        if (signal?.aborted) return;
         if (!res.ok || !data?.members) {
           setError(res.status === 401 ? "الجلسة غير صالحة — أعد الدخول عبر البوابة" : (data?.error ?? "تعذر جلب الفريق"));
           setMembers(null);
@@ -233,22 +234,23 @@ export function TeamAdmin() {
         setPages(data.pages ?? 1);
         setPage(p);
       } catch {
-        setError("تعذر الاتصال — أعد المحاولة");
+        if (!signal?.aborted) setError("تعذر الاتصال — أعد المحاولة");
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) setLoading(false);
       }
     },
     [roleFilter, statusFilter, q]
   );
 
-  const loadAudit = useCallback(async (offset: number, append: boolean) => {
+  const loadAudit = useCallback(async (offset: number, append: boolean, signal?: AbortSignal) => {
     if (append) setEvLoading(true);
     else setEvents(null);
     try {
-      const res = await fetch(`/api/owner/team/audit?limit=20&offset=${offset}`, { cache: "no-store" });
+      const res = await fetch(`/api/owner/team/audit?limit=20&offset=${offset}`, { cache: "no-store", signal });
       const data = (await res.json().catch(() => null)) as
         | { events?: TeamEvent[]; total?: number; nextOffset?: number | null }
         | null;
+      if (signal?.aborted) return;
       if (!res.ok || !data?.events) {
         setEvents([]);
         return;
@@ -257,17 +259,21 @@ export function TeamAdmin() {
       setEvTotal(data.total ?? 0);
       setEvNext(data.nextOffset ?? null);
     } catch {
-      setEvents([]);
+      if (!signal?.aborted) setEvents([]);
     } finally {
-      setEvLoading(false);
+      if (!signal?.aborted) setEvLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadMembers(1);
+    const controller = new AbortController();
+    const timer = setTimeout(() => { void loadMembers(1, controller.signal); }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [loadMembers]);
   useEffect(() => {
-    void loadAudit(0, false);
+    const controller = new AbortController();
+    const timer = setTimeout(() => { void loadAudit(0, false, controller.signal); }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [loadAudit]);
 
   function post(path: string, body: unknown): Promise<{ ok: boolean; status: number; data: ApiReply | null }> {

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { runAdvancedScan, type ScanReport } from "@/lib/security/url-scanner";
 import { checkScanRate } from "@/lib/security/rate-limit";
 import { getIP } from "@/lib/auth/ip";
+import { readBoundedJson, RequestBodyError } from "@/lib/security/request-body";
 import {
   redactForStorage,
   checkLogExpiryFrom,
@@ -73,22 +74,22 @@ async function sweepLegacyUrlScans(): Promise<void> {
 }
 
 export async function POST(req: NextRequest) {
-  void sweepLegacyUrlScans();
   const ip = getIP(req);
 
-  const rate = checkScanRate(ip);
+  const rate = await checkScanRate(ip);
   if (!rate.allowed) {
     return NextResponse.json(
-      { error: `تجاوزت حد الفحوصات المسموح — حاول مجدداً بعد ${rate.retryAfterSec ?? 60} ثانية` },
-      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec ?? 60) } }
+      { error: rate.unavailable ? "خدمة الفحص غير متاحة مؤقتاً — أعد المحاولة لاحقاً" : `تجاوزت حد الفحوصات المسموح — حاول مجدداً بعد ${rate.retryAfterSec ?? 60} ثانية` },
+      { status: rate.unavailable ? 503 : 429, headers: { "Retry-After": String(rate.retryAfterSec ?? 60), "Cache-Control": "no-store" } }
     );
   }
+  void sweepLegacyUrlScans();
 
   let body: unknown;
   try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "صيغة الطلب غير صالحة" }, { status: 400 });
+    body = await readBoundedJson(req, 16 * 1024, { timeoutMs: 5000 });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof RequestBodyError ? error.message : "صيغة الطلب غير صالحة" }, { status: error instanceof RequestBodyError ? error.status : 400 });
   }
 
   const parsed = bodySchema.safeParse(body);
@@ -100,13 +101,12 @@ export async function POST(req: NextRequest) {
   }
 
   const scanStart = Date.now();
+  const controller = new AbortController();
+  const signal = AbortSignal.any([req.signal, controller.signal]);
+  const timeout = setTimeout(() => controller.abort(new DOMException("انتهت المهلة الإجمالية للفحص", "TimeoutError")), 25_000);
   try {
-    const report: ScanReport = await Promise.race([
-      runAdvancedScan(parsed.data.url),
-      new Promise<never>((_, rej) =>
-        setTimeout(() => rej(new Error("انتهت المهلة الإجمالية للفحص (25 ثانية)")), 25_000)
-      ),
-    ]);
+    const report: ScanReport = await runAdvancedScan(parsed.data.url, { signal });
+    signal.throwIfAborted();
 
     // حفظ التقرير في قاعدة درعك (مع سجل فحص للإحصائيات وسجل توثيق العلامة)
     try {
@@ -158,13 +158,16 @@ export async function POST(req: NextRequest) {
       console.error("[scan/url] فشل حفظ التقرير:", dbErr);
     }
 
-    return NextResponse.json({ report });
+    return NextResponse.json({ report }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "خطأ غير معروف";
     console.error(`[scan/url] فشل فحص (${Math.round((Date.now() - scanStart) / 100) / 10}s):`, msg);
     return NextResponse.json(
       { error: `تعذر إتمام الفحص الشامل: ${msg}` },
-      { status: 500 }
+      { status: signal.aborted ? (controller.signal.aborted ? 504 : 408) : 500, headers: { "Cache-Control": "no-store" } }
     );
+  } finally {
+    clearTimeout(timeout);
+    controller.abort();
   }
 }

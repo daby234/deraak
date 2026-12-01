@@ -1,80 +1,69 @@
-/**
- * حارس SSRF — يمنع خادم الفحص من الوصول إلى الشبكات الداخلية
- * والخدمات الحساسة (metadata، localhost، نطاقات خاصة).
- * كل اتصال صادر من محرك الفحص (TLS، إعادة توجيه) يمر من هنا أولاً.
- */
+/** Validate every destination, then pin the connection to these DNS answers. */
 import dns from "node:dns/promises";
+import type { LookupFunction } from "node:net";
+import { isIP } from "node:net";
+import ipaddr from "ipaddr.js";
 
-const BLOCKED_V4_RANGES: Array<[string, number]> = [
-  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
-  ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24],
-  ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24],
-  ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4], ["255.255.255.255", 32],
-];
+export type LookupAll = (hostname: string) => Promise<Array<{ address: string; family: number }>>;
 
-function ipv4ToInt(ip: string): number | null {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-  let n = 0;
-  for (const p of parts) {
-    const v = Number(p);
-    if (!Number.isInteger(v) || v < 0 || v > 255) return null;
-    n = (n << 8) + v;
-  }
-  return n >>> 0;
-}
-
-function isPrivateIPv4(ip: string): boolean {
-  const n = ipv4ToInt(ip);
-  if (n === null) return true; // ما لا يمكن تحليله يُعامل كخطر
-  for (const [base, bits] of BLOCKED_V4_RANGES) {
-    const b = ipv4ToInt(base);
-    if (b === null) continue;
-    const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
-    if ((n & mask) === (b & mask)) return true;
-  }
-  return false;
-}
-
-function isPrivateIPv6(ip: string): boolean {
-  const v = ip.toLowerCase().split("%")[0];
-  if (v === "::" || v === "::1") return true;
-  if (v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb")) return true; // link-local
-  if (v.startsWith("fc") || v.startsWith("fd")) return true; // unique local
-  if (v.startsWith("ff")) return true; // multicast
-  if (v.startsWith("::ffff:")) return isPrivateIPv4(v.slice(7));
-  return false;
-}
-
+/** Only globally routed unicast addresses are eligible scan targets. */
 export function isPrivateIp(ip: string): boolean {
-  return ip.includes(":") ? isPrivateIPv6(ip) : isPrivateIPv4(ip);
+  if (ip.includes("%") || !isIP(ip)) return true;
+  try {
+    // WHATWG normalization preserves IPv4-compatible IPv6; ipaddr.js alone
+    // upgrades dotted ::a.b.c.d into mapped form and would lose that distinction.
+    const canonical = isIP(ip) === 6 ? new URL("http://[" + ip + "]/").hostname.slice(1, -1) : ip;
+    const address = ipaddr.parse(canonical);
+    if (address.kind() === "ipv6") {
+      const v6 = address as ipaddr.IPv6;
+      if (v6.isIPv4MappedAddress()) return v6.toIPv4Address().range() !== "unicast";
+      // Reject transition mechanisms, reserved ranges and non-global IPv6.
+      return v6.range() !== "unicast" || !v6.match(ipaddr.IPv6.parse("2000::"), 3);
+    }
+    return address.range() !== "unicast";
+  } catch {
+    return true;
+  }
 }
 
-/** أسماء مضيفين تُمنع حتى لو حُلّت لعناوين عامة (دفاع عميق) */
 const BLOCKED_HOST_PATTERNS = [
   /^localhost$/i, /\.localhost$/i, /\.local$/i, /\.internal$/i,
-  /^metadata\./i, /^0\.0\.0\.0$/, /^\[?::1\]?$/,
+  /^metadata\./i, /^metadata$/i,
 ];
 
-export interface GuardedTarget {
-  ok: boolean;
-  error?: string;
-  url?: URL;
-  ips?: string[];
+export type GuardedTarget =
+  | { ok: true; url: URL; ips: string[] }
+  | { ok: false; error: string };
+export type ApprovedTarget = Extract<GuardedTarget, { ok: true }>;
+
+/** Stop waiting promptly on cancellation; a late DNS result cannot open a socket. */
+export function withAbort<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return operation;
+  if (signal.aborted) {
+    // The operation may already be running. Always observe its rejection.
+    void operation.catch(() => undefined);
+    return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const aborted = () => {
+      signal.removeEventListener("abort", aborted);
+      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", aborted, { once: true });
+    operation.then(
+      (value) => { signal.removeEventListener("abort", aborted); resolve(value); },
+      (error) => { signal.removeEventListener("abort", aborted); reject(error); },
+    );
+  });
 }
 
-/**
- * يتحقق من الرابط قبل أي اتصال: مخطط/منفذ آمنان، لا بيانات دخول،
- * والمضيف يُحلّ لعناوين IP عامة فقط.
- */
-export async function guardOutboundUrl(raw: string): Promise<GuardedTarget> {
+export async function guardOutboundUrl(
+  raw: string,
+  options: { signal?: AbortSignal; resolve?: LookupAll; dnsTimeoutMs?: number } = {},
+): Promise<GuardedTarget> {
+  options.signal?.throwIfAborted();
   let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return { ok: false, error: "رابط غير صالح" };
-  }
-
+  try { url = new URL(raw); } catch { return { ok: false, error: "رابط غير صالح" }; }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     return { ok: false, error: "المخطط غير مسموح — يُسمح بـ http/https فقط" };
   }
@@ -82,36 +71,58 @@ export async function guardOutboundUrl(raw: string): Promise<GuardedTarget> {
     return { ok: false, error: "المنفذ غير قياسي — مسموح 80 و443 فقط" };
   }
   if (url.username || url.password) {
-    return { ok: false, error: "الرابط يحوي بيانات دخول (user:pass) — مرفوض" };
+    return { ok: false, error: "الرابط يحوي بيانات دخول — مرفوض" };
   }
-  const host = url.hostname;
-  if (BLOCKED_HOST_PATTERNS.some((p) => p.test(host))) {
+  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+  if (!host || host.includes("%") || BLOCKED_HOST_PATTERNS.some((pattern) => pattern.test(host))) {
     return { ok: false, error: "المضيف ممنوع (شبكة داخلية)" };
   }
-
-  // مضيف بصيغة IP مباشرة — افحصه فوراً
-  const rawHost = host.replace(/^\[|\]$/g, "");
-  if (/^[\d.]+$/.test(rawHost) || rawHost.includes(":")) {
-    if (isPrivateIp(rawHost)) return { ok: false, error: "عنوان IP داخلي/خاص — مرفوض" };
-    return { ok: true, url, ips: [rawHost] };
+  // Canonicalize the host so Host/SNI and the validated DNS name agree.
+  url.hostname = host.includes(":") ? "[" + host + "]" : host;
+  url.hash = "";
+  if (isIP(host)) {
+    if (isPrivateIp(host)) return { ok: false, error: "عنوان IP غير عام — مرفوض" };
+    return { ok: true, url, ips: [host] };
   }
 
-  // حلّ DNS وتحقق من كل العناوين
-  let addrs;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error("انتهت مهلة تحليل DNS")), options.dnsTimeoutMs ?? 5000);
+  const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
   try {
-    addrs = await Promise.race([
-      dns.lookup(rawHost, { all: true, verbatim: true }),
-      new Promise<never>((_, rej) => setTimeout(() => rej(new Error("انتهت مهلة تحليل DNS")), 5000)),
-    ]);
-  } catch (e) {
-    return { ok: false, error: `فشل تحليل DNS: ${e instanceof Error ? e.message : "خطأ"}` };
+    signal.throwIfAborted();
+    const resolve = options.resolve ?? ((name: string) => dns.lookup(name, { all: true, verbatim: true }));
+    const addresses = await withAbort(resolve(host), signal);
+    signal.throwIfAborted();
+    const ips = [...new Set(addresses.map((answer) => answer.address))];
+    if (!ips.length) return { ok: false, error: "لا عناوين IP للمضيف" };
+    if (ips.some(isPrivateIp)) {
+      return { ok: false, error: "المضيف يُحلّ لعنوان غير عام — مرفوض (SSRF)" };
+    }
+    return { ok: true, url, ips };
+  } catch {
+    // Propagate caller cancellation, but report ordinary DNS failures as unavailable.
+    options.signal?.throwIfAborted();
+    return { ok: false, error: "تعذر تحليل DNS ضمن المهلة المحددة" };
+  } finally {
+    clearTimeout(timer);
   }
+}
 
-  const ips = addrs.map((a) => a.address);
-  if (ips.length === 0) return { ok: false, error: "لا عناوين IP للمضيف" };
-  const privateHit = ips.find((ip) => isPrivateIp(ip));
-  if (privateHit) {
-    return { ok: false, error: "المضيف يُحلّ لعنوان شبكة داخلية — مرفوض (SSRF)" };
+/** No resolver is called here: sockets may use only the already validated answers. */
+export function pinnedLookup(target: ApprovedTarget): LookupFunction {
+  const hostname = target.url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const approved = target.ips.map((address) => ({ address, family: isIP(address) }));
+  if (!approved.length || approved.some((answer) => isPrivateIp(answer.address))) {
+    throw new Error("لا عناوين عامة معتمدة للاتصال");
   }
-  return { ok: true, url, ips };
+  return ((requested: string, options: { all?: boolean; family?: number }, callback: (...args: unknown[]) => void) => {
+    if (requested.replace(/\.$/, "").toLowerCase() !== hostname) {
+      callback(new Error("اسم المضيف لا يطابق الوجهة المعتمدة"));
+      return;
+    }
+    const candidates = options.family ? approved.filter((answer) => answer.family === options.family) : approved;
+    if (!candidates.length) { callback(new Error("لا عنوان معتمد لعائلة الاتصال")); return; }
+    if (options.all) callback(null, candidates);
+    else callback(null, candidates[0].address, candidates[0].family);
+  }) as LookupFunction;
 }

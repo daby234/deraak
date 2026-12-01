@@ -263,7 +263,7 @@ export function itemsByGroup(group: string): NavItem[] {
 
 /** تحويل هاش الرابط إلى مشاهة — الهاش غير المعروف يعود للرئيسية */
 export function viewFromHash(hash: string): ViewId {
-  const id = hash.replace(/^#/, "");
+  const id = hash.replace(/^#/, "").split("?", 1)[0];
   const found = NAV_ITEMS.find((n) => n.href === `#${id}`);
   return found ? found.view : "dashboard";
 }

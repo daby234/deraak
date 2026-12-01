@@ -422,8 +422,8 @@ if (BASE) {
     check("تقديم البلاغ عند التعطل → 503 (لا سقف مفتوح)", rep.status === 503);
     const mng = await post("/api/blackmail/manage", { reference: "AB-TESTST", pin: "AAAA-BBBB", action: "check" }, { "X-Forwarded-For": "192.0.2.211" });
     check("إدارة البلاغ (تخمين PIN) عند التعطل → رفض مغلق", mng.status === 503 || mng.status === 429);
-    const trk = await get("/api/blackmail/track?ref=AB-TESTST&code=AAAA-BBBB", { "X-Forwarded-For": "192.0.2.212" });
-    check("تتبع البلاغ (قراءة متسامحة) لا يعود 503 — لا حجب عشوائي", trk.status !== 503);
+    const trk = await post("/api/blackmail/track", { ref: "AB-TESTST", code: "AAAA-BBBB" }, { "X-Forwarded-For": "192.0.2.212" });
+    check("تتبع البلاغ الخاص يرفض 503 عند تعطل عدادات التحقق", trk.status === 503);
     await db.$executeRawUnsafe(
       `CREATE TABLE "RateLimitBucket" ("key" TEXT NOT NULL PRIMARY KEY, "count" INTEGER NOT NULL DEFAULT 0, "windowStart" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL)`
     );

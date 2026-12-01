@@ -30,7 +30,8 @@ import { writeAudit } from "./audit";
  */
 
 export const OWNER_COOKIE = "deraak_owner";
-const OWNER_TTL_HOURS = Math.max(1, Math.floor(Number(process.env.OWNER_SESSION_TTL_HOURS ?? "12")));
+const ownerTtl = Number(process.env.OWNER_SESSION_TTL_HOURS ?? "12");
+const OWNER_TTL_HOURS = Number.isFinite(ownerTtl) && ownerTtl > 0 ? Math.max(1, Math.floor(ownerTtl)) : 12;
 const OWNER_TTL_MS = OWNER_TTL_HOURS * 3_600_000;
 /** v3.4.0 — مهلة خمول فوق الصلاحية المطلقة: جلسة بلا أي نشاط أطول من الحد
  *  تُبطل صراحةً وتُوثق عند أول استخدام بعدها (أرشد لحساب يرى تقارير ضحايا).
@@ -143,7 +144,7 @@ async function ownerRetryAfter(password: string, ip: string): Promise<number> {
  * الحجب يُفحص قبل أي عمل مكلف؛ الفشل يُحصى بالطبقات الثلاث ويُدقَّق؛ النجاح
  * يوثَّق. لا فرق في الرد بين «غير مُسند» و«كلمة خاطئة» — لا تعداد حالة.
  */
-export async function verifyOwnerLogin(req: NextRequest, password: string): Promise<OwnerLoginVerdict> {
+export async function verifyOwnerLogin(req: NextRequest, password: string, opts?: { deferSuccessAudit?: boolean }): Promise<OwnerLoginVerdict> {
   const ip = clientIpFrom(req);
   const gate = await ownerLoginBlocked(password, ip);
   if (gate.unavailable) {
@@ -168,13 +169,15 @@ export async function verifyOwnerLogin(req: NextRequest, password: string): Prom
     await recordAuthAttempt({ req, kind: "owner", identifier: "owner-gate", success: false, failReason: "bad-password" });
     return { status: "wrong" };
   }
-  await ownerAudit({ req, action: "owner-login" });
-  await recordAuthAttempt({ req, kind: "owner", identifier: "owner-gate", success: true });
+  if (!opts?.deferSuccessAudit) {
+    await ownerAudit({ req, action: "owner-login" });
+    await recordAuthAttempt({ req, kind: "owner", identifier: "owner-gate", success: true });
+  }
   return { status: "ok" };
 }
 
 /** إنشاء جلسة مالك جديدة — الرمز الخام يعود للمُلحِق بالكوكي وحده */
-export async function createOwnerSession(req: NextRequest, accountId: string): Promise<string> {
+export async function createOwnerSession(req: NextRequest, accountId: string, opts?: { mfaVerified?: boolean }): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   const ip = clientIpFrom(req);
   await db.ownerSession.create({
@@ -184,6 +187,7 @@ export async function createOwnerSession(req: NextRequest, accountId: string): P
       expiresAt: new Date(Date.now() + OWNER_TTL_MS),
       ipHash: await ipHash(ip),
       userAgent: (req.headers.get("user-agent") ?? "").slice(0, 180) || null,
+      mfaVerifiedAt: opts?.mfaVerified ? new Date() : null,
     },
   });
   return token;
@@ -193,6 +197,8 @@ export interface OwnerPrincipal {
   accountId: string;
   sessionId: string;
   label: string;
+  mfaEnabled: boolean;
+  mfaVerifiedAt: Date | null;
 }
 
 /** قراءة جلسة المالك من الكوكي — null لكل: بلا كوكي / منتهية / مُبطلّة */
@@ -206,6 +212,7 @@ export async function ownerFromRequest(req: NextRequest): Promise<OwnerPrincipal
   if (!session) return null;
   if (session.revokedAt) return null;
   if (session.expiresAt.getTime() < Date.now()) return null;
+  if (session.owner.totpEnabledAt && !session.mfaVerifiedAt) return null;
   // v3.4.0 — مهلة الخمول: بلا أي نشاط أطول من OWNER_SESSION_IDLE_HOURS تُبطل
   // الجلسة صراحةً وتُوثق، بدل السماح لها بالاستمرار حتى السقف المطلق كاملاً.
   if (Date.now() - session.lastSeenAt.getTime() > OWNER_IDLE_MS) {
@@ -218,7 +225,7 @@ export async function ownerFromRequest(req: NextRequest): Promise<OwnerPrincipal
   db.ownerSession
     .update({ where: { id: session.id }, data: { lastSeenAt: new Date() } })
     .catch(() => undefined);
-  return { accountId: session.ownerId, sessionId: session.id, label: session.owner.label };
+  return { accountId: session.ownerId, sessionId: session.id, label: session.owner.label, mfaEnabled: Boolean(session.owner.totpEnabledAt), mfaVerifiedAt: session.mfaVerifiedAt };
 }
 
 /** إلحاق كوكي جلسة المالك على الاستجابة */
@@ -236,15 +243,13 @@ export function clearOwnerCookie(res: NextResponse): NextResponse {
 /** إبطال جلسة واحدة برمزها الخام (الخروج) */
 export async function revokeOwnerSessionByToken(token: string): Promise<void> {
   await db.ownerSession
-    .updateMany({ where: { tokenHash: hashSessionToken(token), revokedAt: null }, data: { revokedAt: new Date() } })
-    .catch(() => undefined);
+    .updateMany({ where: { tokenHash: hashSessionToken(token), revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
 /** إبطال كل جلسات المالك — عند تغيير كلمة المرور أو الاستعادة */
 export async function revokeAllOwnerSessions(accountId: string): Promise<void> {
   await db.ownerSession
-    .updateMany({ where: { ownerId: accountId, revokedAt: null }, data: { revokedAt: new Date() } })
-    .catch(() => undefined);
+    .updateMany({ where: { ownerId: accountId, revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
 /**

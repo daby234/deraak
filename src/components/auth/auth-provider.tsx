@@ -69,11 +69,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // فحص الجلسة عند الإقلاع + تنظيف رمز localStorage القديم (هجرة v3.3)
   useEffect(() => {
     let alive = true;
-    const legacy = localStorage.getItem(LEGACY_TOKEN_KEY);
-    if (legacy) {
-      localStorage.removeItem(LEGACY_TOKEN_KEY);
-      fetch("/api/auth/session", { method: "DELETE", headers: { "x-session-token": legacy } }).catch(() => undefined);
-    }
+    try {
+      const legacy = localStorage.getItem(LEGACY_TOKEN_KEY);
+      if (legacy) {
+        localStorage.removeItem(LEGACY_TOKEN_KEY);
+        fetch("/api/auth/session", { method: "DELETE", headers: { "x-session-token": legacy } }).catch(() => undefined);
+      }
+    } catch { /* Storage may be blocked; cookie authentication still works. */ }
     const t = setTimeout(() => {
       checkSession()
         .then((u) => {
@@ -152,11 +154,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } catch {
-      /* الخروج محلي أولاً — تعثر الخادم لا يحبس المستخدم */
-    }
+    const res = await fetch("/api/auth/logout", { method: "POST" });
+    if (!res.ok) throw new Error("تعذر إبطال الجلسة الآن — أعد محاولة تسجيل الخروج");
     setUser(null);
     setStatus("guest");
   }, []);

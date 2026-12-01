@@ -4,7 +4,7 @@
  * طلب مساندة سرّي — استشارة أمنية، دعم نفسي، إرشاد.
  * نفس مبدأ البلاغ: بلا اسم أو رقم إلزامي، وقناة تواصل اختيارية بحتة.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { AlertTriangle, CheckCircle2, Copy, HeartHandshake, Loader2, Lock } from "lucide-react";
 import { toast } from "sonner";
@@ -17,24 +17,28 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ASSISTANCE_TOPICS, CONTACT_PREFS } from "@/lib/blackmail/constants";
 
+import { clearSubmissionAttempt, EXPIRED_SUBMISSION_GUIDANCE, submissionAttempt, type SubmissionAttempt } from "@/lib/blackmail/submission-key";
+
 interface SubmitResult {
   reference: string;
   accessCode: string;
 }
 
 export function BlackmailAssist() {
+  const attemptRef = useRef<SubmissionAttempt | null>(null);
   const [topic, setTopic] = useState<string>("");
   const [message, setMessage] = useState("");
   const [contactPref, setContactPref] = useState<"none" | "email" | "messenger" | "inapp">("none");
   const [contactValue, setContactValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [expiredAttempt, setExpiredAttempt] = useState(false);
   const [result, setResult] = useState<SubmitResult | null>(null);
 
   function validate(): string | null {
     if (!topic) return "اختر موضوع المساندة";
     if (message.trim().length < 15) return "اكتب 15 حرفاً على الأقل حتى نفهم ما تحتاج";
-    if (contactPref !== "none" && !contactValue.trim()) return "اخترت قناة تواصل — اكتب عنوانها أو غيّر الاختيار";
+    if ((contactPref === "email" || contactPref === "messenger") && !contactValue.trim()) return "اخترت قناة تواصل — اكتب عنوانها أو غيّر الاختيار";
     if (contactPref === "email" && contactValue.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactValue.trim())) {
       return "صيغة البريد الإلكتروني غير صحيحة";
     }
@@ -43,26 +47,32 @@ export function BlackmailAssist() {
 
   async function submit() {
     const v = validate();
+    if (submitting) return;
     if (v) {
       setError(v);
       return;
     }
     setError(null);
+    setExpiredAttempt(false);
     setSubmitting(true);
     try {
+      const payload = { topic, message: message.trim(), contactPref,
+        contactValue: contactPref === "email" || contactPref === "messenger" ? contactValue.trim() : "" };
+      attemptRef.current = await submissionAttempt(payload, attemptRef.current, "assistance");
       const res = await fetch("/api/blackmail/assistance", {
+        signal: AbortSignal.timeout(25_000),
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic,
-          message: message.trim(),
-          contactPref,
-          contactValue: contactPref === "none" ? "" : contactValue.trim(),
-        }),
+        body: JSON.stringify({ ...payload, idempotencyKey: attemptRef.current.idempotencyKey }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "تعذر إرسال الطلب — أعد المحاولة");
+      const data = await res.json().catch(() => null);
+      if (res.status === 410) {
+        setExpiredAttempt(true);
+        setError(EXPIRED_SUBMISSION_GUIDANCE);
+        return;
+      }
+      if (!res.ok || typeof data?.reference !== "string" || typeof data?.accessCode !== "string") {
+        setError(data?.error ?? "تعذر إرسال الطلب — أعد المحاولة");
         return;
       }
       setResult({ reference: data.reference, accessCode: data.accessCode });
@@ -106,6 +116,9 @@ export function BlackmailAssist() {
         <Button
           variant="outline"
           onClick={() => {
+            attemptRef.current = null;
+            clearSubmissionAttempt("assistance");
+            setExpiredAttempt(false);
             setResult(null);
             setTopic("");
             setMessage("");
@@ -171,7 +184,7 @@ export function BlackmailAssist() {
               </div>
             ))}
           </RadioGroup>
-          {contactPref !== "none" && (
+          {(contactPref === "email" || contactPref === "messenger") && (
             <div className="mt-3">
               <Label htmlFor="ab-assist-contact" className="text-sm font-bold">عنوان القناة</Label>
               <Input
@@ -204,6 +217,22 @@ export function BlackmailAssist() {
           <div role="alert" className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-sm font-bold text-red-300">
             {error}
           </div>
+        )}
+        {expiredAttempt && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={submitting}
+            className="mt-3"
+            onClick={() => {
+              clearSubmissionAttempt("assistance");
+              attemptRef.current = null;
+              setExpiredAttempt(false);
+              setError(null);
+            }}
+          >
+            بدء طلب جديد بهذه البيانات
+          </Button>
         )}
 
         <div className="mt-5 flex flex-wrap items-center gap-3">

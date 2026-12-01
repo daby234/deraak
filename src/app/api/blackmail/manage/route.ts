@@ -156,7 +156,7 @@ export async function POST(req: NextRequest) {
       note: "حُذف البلاغ وسجلاته المرتبطة في هذه المنصة نهائياً — لا ضمان حذف نسخ سابقة في النسخ الاحتياطية، ولا حذف لأي شيء في أنظمة خارجية",
     });
   } catch (e) {
-    console.error("blackmail/manage:", e);
+    console.error("blackmail/manage:", e instanceof Error ? e.name : "unknown");
     return NextResponse.json({ error: "تعذر إتمام العملية الآن — أعد المحاولة" }, { status: 500 });
   }
 }

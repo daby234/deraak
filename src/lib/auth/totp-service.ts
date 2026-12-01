@@ -1,188 +1,183 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { encryptIp, decryptIp, getSecret } from "@/lib/auth/ip";
-import { generateTotpSecret, verifyTotp, base32Encode } from "@/lib/auth/totp";
-
-/**
- * خدمة التحقق بخطوتين (TOTP) — إلزامية لحسابات moderator/admin:
- * لا جلسة لحساب إشرافي قبل تفعيل العامل الثاني (البوابة في مسار الدخول).
- *
- * الضمانات:
- * - السر مشفّر AES-256-GCM في القاعدة — لا نص سري إطلاقاً (نفس آلية IP).
- * - منع إعادة استخدام رمز TOTP داخل نافذته (بصمة lastCodeHash).
- * - رموز احتياطية لكل واحدة استخدام واحد — تخزن hash فقط.
- * - حد فشل: 5 فشلات → قفل 15 دقيقة (totpLockUntil) بلا كشف أي تفصيل.
- * - رمز تحدٍ HMAC موقّع قصير العمر (5 دقائق) يربط خطوة الدخول بالتحقق.
- */
+import { generateTotpSecret, verifyTotp, base32Encode, otpauthUri } from "@/lib/auth/totp";
 
 const LOCK_AFTER_FAILS = 5;
-const LOCK_MINUTES = 15;
-const CHALLENGE_TTL_SEC = 300;
+const LOCK_MS = 15 * 60_000;
+export const CHALLENGE_TTL_SEC = 300;
 const BACKUP_COUNT = 8;
+const LOCKED = "محاولات كثيرة — انتظر 15 دقيقة ثم أعد المحاولة";
+const REPLAY = "هذا الرمز استُخدم للتو — انتظر الرمز التالي في التطبيق";
 
-// ═══ رمز تحدٍ موقّع — يربط «كلمة مرور صحيحة» بـ«إدخال العامل الثاني» ═══
-
-async function challengeKey(): Promise<Buffer> {
-  return getSecret("totp-challenge-key", "TOTP_CHALLENGE_SECRET", 32);
+export function credentialRevision(user: { passwordHash: string | null; totpEnabledAt: Date | null }): string {
+  return createHash("sha256").update(`${user.passwordHash ?? ""}|${user.totpEnabledAt?.toISOString() ?? ""}`).digest("hex");
 }
 
-export async function issueTotpChallenge(userId: string, kind: "verify" | "setup"): Promise<string> {
-  const key = await challengeKey();
-  const payload = Buffer.from(JSON.stringify({ uid: userId, kind, exp: Math.floor(Date.now() / 1000) + CHALLENGE_TTL_SEC })).toString(
-    "base64url"
-  );
-  const sig = createHmac("sha256", key).update(payload).digest("base64url");
-  return `${payload}.${sig}`;
+/** Challenges expire when the password or factor enrollment changes. */
+export async function issueTotpChallenge(userId: string, kind: "verify" | "setup", expectedRevision?: string): Promise<string> {
+  const user = await db.user.findUnique({ where: { id: userId } });
+  if (!user || user.status === "banned") throw new Error("invalid-mfa-user");
+  if (expectedRevision && expectedRevision !== credentialRevision(user)) throw new Error("primary-auth-changed");
+  const key = await getSecret("totp-challenge-key", "TOTP_CHALLENGE_SECRET", 32);
+  const payload = Buffer.from(JSON.stringify({
+    uid: userId, kind, rev: credentialRevision(user),
+    exp: Math.floor(Date.now() / 1000) + CHALLENGE_TTL_SEC,
+  })).toString("base64url");
+  return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
 }
 
-export async function readTotpChallenge(
-  token: string,
-  kind: "verify" | "setup"
-): Promise<{ uid: string } | null> {
-  const key = await challengeKey();
+export async function readTotpChallenge(token: string, kind: "verify" | "setup"): Promise<{ uid: string; rev: string } | null> {
+  if (typeof token !== "string" || token.length > 800) return null;
   const dot = token.lastIndexOf(".");
   if (dot <= 0) return null;
+  const key = await getSecret("totp-challenge-key", "TOTP_CHALLENGE_SECRET", 32);
   const payload = token.slice(0, dot);
-  const sig = token.slice(dot + 1);
-  const expected = createHmac("sha256", key).update(payload).digest("base64url");
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  let parsed: { uid: string; kind: string; exp: number };
-  try {
-    parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-  if (parsed.kind !== kind || typeof parsed.exp !== "number" || parsed.exp < Math.floor(Date.now() / 1000)) return null;
-  return { uid: parsed.uid };
+  const actual = Buffer.from(token.slice(dot + 1));
+  const expected = Buffer.from(createHmac("sha256", key).update(payload).digest("base64url"));
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+  let parsed: { uid?: unknown; kind?: unknown; exp?: unknown; rev?: unknown };
+  try { parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")); } catch { return null; }
+  if (parsed.kind !== kind || typeof parsed.uid !== "string" || typeof parsed.exp !== "number" || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+  const user = await db.user.findUnique({ where: { id: parsed.uid } });
+  if (!user || user.status === "banned" || parsed.rev !== credentialRevision(user)) return null;
+  if ((kind === "setup" && user.totpEnabledAt) || (kind === "verify" && !user.totpEnabledAt)) return null;
+  return { uid: user.id, rev: credentialRevision(user) };
 }
 
-// ═══ السر المشفّر ═══
-
-async function decryptSecret(userId: string): Promise<string | null> {
-  const row = await db.user.findUnique({ where: { id: userId }, select: { totpSecretEnc: true } });
-  if (!row?.totpSecretEnc) return null;
-  return decryptIp(row.totpSecretEnc);
-}
-
-// ═══ التدفق: تهيئة → تأكيد → تحقق → إيقاف ═══
-
-/** بدء التفعيل: سر جديد مُشفّر بحالة «معلّقة» — لا يُفعّل إلا بعد تأكيد رمز صحيح */
-export async function startTotpSetup(userId: string): Promise<{ secret: string; otpauth: string; account: string }> {
-  const user = await db.user.findUnique({ where: { id: userId }, select: { username: true, name: true } });
-  const secret = generateTotpSecret();
-  await db.user.update({
-    where: { id: userId },
-    data: { totpSecretEnc: await encryptIp(secret), totpFailCount: 0, totpLockUntil: null },
+async function factorUser(userId: string) {
+  // Reset a completed lock once, without resetting an active lock or losing increments.
+  await db.user.updateMany({
+    where: { id: userId, totpLockUntil: { lte: new Date() } },
+    data: { totpFailCount: 0, totpLockUntil: null },
   });
-  const account = user?.username ?? user?.name ?? "user";
-  const { otpauthUri } = await import("@/lib/auth/totp");
+  return db.user.findUnique({ where: { id: userId } });
+}
+
+function isLocked(user: { totpFailCount: number; totpLockUntil: Date | null }): boolean {
+  return user.totpFailCount >= LOCK_AFTER_FAILS || Boolean(user.totpLockUntil && user.totpLockUntil.getTime() > Date.now());
+}
+
+async function bumpTotpFail(userId: string): Promise<void> {
+  await db.user.updateMany({
+    where: { id: userId, totpFailCount: { lt: LOCK_AFTER_FAILS } },
+    data: { totpFailCount: { increment: 1 } },
+  });
+  await db.user.updateMany({
+    where: { id: userId, totpFailCount: { gte: LOCK_AFTER_FAILS }, totpLockUntil: null },
+    data: { totpLockUntil: new Date(Date.now() + LOCK_MS) },
+  });
+}
+
+function marker(step: number, codeHash: string): string { return `v2:${step}:${codeHash}`; }
+
+/** Old 64-hex markers remain valid; new markers also reject older accepted time steps. */
+function wasUsed(previous: string | null, step: number, codeHash: string): boolean {
+  if (!previous) return false;
+  const match = /^v2:(\d+):([a-f0-9]{64})$/.exec(previous);
+  if (match) return step <= Number(match[1]);
+  return previous === codeHash;
+}
+
+/** Existing enabled factors are never replaceable by a session or setup challenge. */
+export async function startTotpSetup(userId: string): Promise<{ secret: string; otpauth: string; account: string }> {
+  const user = await factorUser(userId);
+  if (!user || user.status === "banned") throw new Error("غير مصرح");
+  if (user.totpEnabledAt) throw new Error("التحقق بخطوتين مفعّل بالفعل — لا يمكن استبدال السر من مسار التفعيل");
+  if (isLocked(user)) throw new Error(LOCKED);
+  // A secret disclosed before a password change must not silently become the
+  // owner's new factor when they later restart setup with fresh credentials.
+  const pendingRevision = `pending:${credentialRevision(user)}`;
+  let secret = user.totpSecretEnc && user.totpLastCodeHash === pendingRevision ? await decryptIp(user.totpSecretEnc) : null;
+  if (!secret) {
+    secret = generateTotpSecret();
+    const changed = await db.user.updateMany({
+      where: { id: userId, passwordHash: user.passwordHash, status: { not: "banned" }, totpEnabledAt: null, totpSecretEnc: user.totpSecretEnc, totpFailCount: { lt: LOCK_AFTER_FAILS } },
+      data: { totpSecretEnc: await encryptIp(secret), totpLastCodeHash: pendingRevision },
+    });
+    if (changed.count !== 1) throw new Error("تغيّرت حالة التفعيل — أعد المحاولة");
+  }
+  const account = user.username ?? user.name ?? "user";
   return { secret, otpauth: otpauthUri(secret, account), account };
 }
 
-/** تأكيد التفعيل: أول رمز صحيح يفعّل + يولّد الرموز الاحتياطية (تُعرض مرة واحدة) */
-export async function confirmTotpSetup(
-  userId: string,
-  code: string
-): Promise<{ backupCodes: string[] } | { error: string }> {
-  const secret = await decryptSecret(userId);
+export async function confirmTotpSetup(userId: string, code: string, keepSessionId?: string, expectedRevision?: string): Promise<{ backupCodes: string[] } | { error: string }> {
+  const user = await factorUser(userId);
+  if (!user || user.status === "banned" || user.totpEnabledAt) return { error: "لا يمكن تأكيد هذا التفعيل" };
+  if ((expectedRevision && expectedRevision !== credentialRevision(user)) || user.totpLastCodeHash !== `pending:${credentialRevision(user)}`) return { error: "تغيّرت بيانات الدخول — ابدأ التفعيل من جديد" };
+  if (isLocked(user)) return { error: LOCKED };
+  const secret = user.totpSecretEnc ? await decryptIp(user.totpSecretEnc) : null;
   if (!secret) return { error: "ابدأ التفعيل أولاً" };
-  const v = verifyTotp(secret, code);
-  if (!v.ok || v.step === null) {
+  const clean = code.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+  const checked = verifyTotp(secret, clean);
+  if (!checked.ok || checked.step === null) {
     await bumpTotpFail(userId);
     return { error: "الرمز غير صحيح — تحقق من التطبيق وحاول مجدداً" };
   }
-  // الرمز المستهلك في التفعيل يُسجَّل كآخر رمز ناجح — لا إعادة استخدام له في نافذته
-  const usedHash = createHash("sha256").update(code.replace(/[^0-9A-Za-z]/g, "").toUpperCase()).digest("hex");
-  const codes: string[] = [];
-  const rows: { codeHash: string }[] = [];
-  for (let i = 0; i < BACKUP_COUNT; i++) {
-    const c = base32Encode(randomBytes(5)).slice(0, 8);
-    const pretty = `${c.slice(0, 4)}-${c.slice(4)}`;
-    codes.push(pretty);
-    rows.push({ codeHash: createHash("sha256").update(pretty.replace("-", "")).digest("hex") });
-  }
-  await db.$transaction([
-    db.backupCode.deleteMany({ where: { userId, usedAt: null } }),
-    db.backupCode.createMany({ data: rows.map((r) => ({ ...r, userId })) }),
-    db.user.update({
-      where: { id: userId },
-      data: { totpEnabledAt: new Date(), totpFailCount: 0, totpLockUntil: null, totpLastCodeHash: usedHash },
-    }),
-  ]);
-  return { backupCodes: codes };
+  const codeHash = createHash("sha256").update(clean).digest("hex");
+  const codes = Array.from({ length: BACKUP_COUNT }, () => {
+    const value = base32Encode(randomBytes(5)).slice(0, 8);
+    return `${value.slice(0, 4)}-${value.slice(4)}`;
+  });
+  return db.$transaction(async (tx) => {
+    const changed = await tx.user.updateMany({
+      where: { id: userId, passwordHash: user.passwordHash, status: { not: "banned" }, totpEnabledAt: null, totpSecretEnc: user.totpSecretEnc, totpLastCodeHash: user.totpLastCodeHash, totpFailCount: { lt: LOCK_AFTER_FAILS } },
+      data: { totpEnabledAt: new Date(), totpFailCount: 0, totpLockUntil: null, totpLastCodeHash: marker(checked.step!, codeHash) },
+    });
+    if (changed.count !== 1) return { error: "تغيّرت حالة التفعيل — سجّل الدخول من جديد" };
+    await tx.backupCode.deleteMany({ where: { userId } });
+    await tx.backupCode.createMany({ data: codes.map((value) => ({ userId, codeHash: createHash("sha256").update(value.replace("-", "")).digest("hex") })) });
+    await tx.userSession.updateMany({
+      where: { userId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
+      data: { revokedAt: new Date() },
+    });
+    if (keepSessionId) await tx.userSession.updateMany({ where: { id: keepSessionId, userId, revokedAt: null }, data: { mfaVerifiedAt: new Date() } });
+    return { backupCodes: codes };
+  });
 }
 
-/** العامل الثاني عند الدخول: رمز تطبيق (بلا إعادة استخدام) أو رمز احتياطي (مرة واحدة) */
-export async function verifySecondFactor(
-  userId: string,
-  code: string
-): Promise<{ ok: boolean; error?: string; viaBackup?: boolean }> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { totpEnabledAt: true, totpSecretEnc: true, totpLockUntil: true, totpLastCodeHash: true },
-  });
-  if (!user?.totpEnabledAt || !user.totpSecretEnc) return { ok: false, error: "التحقق بخطوتين غير مفعّل" };
-  if (user.totpLockUntil && user.totpLockUntil.getTime() > Date.now()) {
-    return { ok: false, error: "محاولات كثيرة — انتظر 15 دقيقة ثم أعد المحاولة" };
-  }
-  const secret = await decryptIp(user.totpSecretEnc);
-  if (!secret) return { ok: false, error: "سر غير مقروء — أعد التفعيل" };
+export async function verifySecondFactor(userId: string, code: string): Promise<{ ok: boolean; error?: string; viaBackup?: boolean }> {
+  const user = await factorUser(userId);
+  if (!user || user.status === "banned" || !user.totpEnabledAt || !user.totpSecretEnc) return { ok: false, error: "التحقق بخطوتين غير مفعّل" };
+  if (isLocked(user)) return { ok: false, error: LOCKED };
   const clean = code.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
-
   const codeHash = createHash("sha256").update(clean).digest("hex");
-
-  // رمز تطبيق TOTP — بلا إعادة استخدام الرمز نفسه داخل نافذته
   if (/^\d{6}$/.test(clean)) {
-    const v = verifyTotp(secret, clean);
-    if (v.ok && v.step !== null) {
-      const lastHash = user.totpLastCodeHash;
-      if (lastHash && lastHash.length === codeHash.length && timingSafeEqual(Buffer.from(lastHash, "hex"), Buffer.from(codeHash, "hex"))) {
-        return { ok: false, error: "هذا الرمز استُخدم للتو — انتظر الرمز التالي في التطبيق" };
-      }
-      await db.$transaction([
-        db.user.update({
-          where: { id: userId },
-          data: { totpFailCount: 0, totpLockUntil: null, totpLastCodeHash: codeHash },
-        }),
-      ]);
-      return { ok: true };
+    const secret = await decryptIp(user.totpSecretEnc);
+    if (!secret) return { ok: false, error: "تعذر قراءة عامل التحقق — استخدم رمزاً احتياطياً" };
+    const checked = verifyTotp(secret, clean);
+    if (checked.ok && checked.step !== null) {
+      if (wasUsed(user.totpLastCodeHash, checked.step, codeHash)) return { ok: false, error: REPLAY };
+      const consumed = await db.user.updateMany({
+        where: { id: userId, status: { not: "banned" }, totpEnabledAt: user.totpEnabledAt, totpSecretEnc: user.totpSecretEnc, totpLastCodeHash: user.totpLastCodeHash, totpFailCount: { lt: LOCK_AFTER_FAILS } },
+        data: { totpLastCodeHash: marker(checked.step, codeHash), totpFailCount: 0, totpLockUntil: null },
+      });
+      return consumed.count === 1 ? { ok: true } : { ok: false, error: REPLAY };
     }
-    await bumpTotpFail(userId);
-    return { ok: false, error: "الرمز غير صحيح" };
+  } else if (/^[A-Z2-7]{8}$/.test(clean)) {
+    const consumed = await db.$transaction(async (tx) => {
+      const eligible = await tx.user.updateMany({
+        where: { id: userId, status: { not: "banned" }, totpEnabledAt: user.totpEnabledAt, totpSecretEnc: user.totpSecretEnc, totpFailCount: { lt: LOCK_AFTER_FAILS } },
+        data: { totpFailCount: { increment: 0 } },
+      });
+      if (eligible.count !== 1) return false;
+      const used = await tx.backupCode.updateMany({ where: { userId, codeHash, usedAt: null }, data: { usedAt: new Date() } });
+      if (used.count !== 1) return false;
+      await tx.user.update({ where: { id: userId }, data: { totpFailCount: 0, totpLockUntil: null } });
+      return true;
+    });
+    if (consumed) return { ok: true, viaBackup: true };
   }
-
-  // رمز احتياطي — استخدام واحد
-  const row = await db.backupCode.findUnique({ where: { codeHash } });
-  if (row && row.userId === userId && !row.usedAt) {
-    await db.$transaction([
-      db.backupCode.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
-      db.user.update({ where: { id: userId }, data: { totpFailCount: 0, totpLockUntil: null, totpLastCodeHash: null } }),
-    ]);
-    return { ok: true, viaBackup: true };
-  }
-
   await bumpTotpFail(userId);
   return { ok: false, error: "الرمز غير صحيح" };
 }
 
-async function bumpTotpFail(userId: string): Promise<void> {
-  const user = await db.user.findUnique({ where: { id: userId }, select: { totpFailCount: true } });
-  const n = (user?.totpFailCount ?? 0) + 1;
-  await db.user.update({
-    where: { id: userId },
-    data: { totpFailCount: n, ...(n >= LOCK_AFTER_FAILS ? { totpLockUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) } : {}) },
+/** Caller must verify the existing factor before invoking this operation. */
+export async function disableTotp(userId: string, keepSessionId?: string): Promise<void> {
+  await db.$transaction(async (tx) => {
+    await tx.backupCode.deleteMany({ where: { userId } });
+    await tx.user.update({ where: { id: userId }, data: { totpSecretEnc: null, totpEnabledAt: null, totpLastCodeHash: null, totpFailCount: 0, totpLockUntil: null } });
+    await tx.userSession.updateMany({ where: { userId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) }, data: { revokedAt: new Date() } });
+    if (keepSessionId) await tx.userSession.updateMany({ where: { id: keepSessionId, userId }, data: { mfaVerifiedAt: null } });
   });
-}
-
-/** إيقاف التحقق بخطوتين — يتطلب كلمة مرور (يُسحب التأكيد في المسار) */
-export async function disableTotp(userId: string): Promise<void> {
-  await db.$transaction([
-    db.backupCode.deleteMany({ where: { userId } }),
-    db.user.update({
-      where: { id: userId },
-      data: { totpSecretEnc: null, totpEnabledAt: null, totpLastCodeHash: null, totpFailCount: 0, totpLockUntil: null },
-    }),
-  ]);
 }

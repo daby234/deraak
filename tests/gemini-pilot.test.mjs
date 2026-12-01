@@ -6,13 +6,13 @@ import ts from "typescript";
 const source = readFileSync(new URL("../src/lib/ai/gemini-pilot.ts", import.meta.url), "utf8");
 const { outputText, diagnostics } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }, reportDiagnostics: true });
 assert.equal(diagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0);
-const module = { exports: {} };
+const compiledModule = { exports: {} };
 let calls = [];
 let response;
 const env = {};
 const mockFetch = async (url, options) => { calls.push({ url, options }); if (response instanceof Error) throw response; return response; };
-new Function("module", "exports", "process", "fetch", outputText)(module, module.exports, { env }, mockFetch);
-const { geminiPilotConfig, runGeminiPilot } = module.exports;
+new Function("module", "exports", "process", "fetch", outputText)(compiledModule, compiledModule.exports, { env }, mockFetch);
+const { geminiPilotConfig, runGeminiPilot } = compiledModule.exports;
 const valid = { classification: "phishing", urgency: "elevated", explanation: "اشتباه تصيد", actions: ["لا تشارك الرمز", "افتح الموقع الرسمي"], followUp: "" };
 const good = value => ({ ok: true, json: async () => ({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(value) }] } }] }) });
 
@@ -59,7 +59,7 @@ test("invalid and incomplete structured responses are rejected, wrong classifica
 });
 
 test("seven fixed fixtures, multi-turn dialogue, education control, no arbitrary text", async () => {
-  const { GEMINI_PILOT_CASES, getGeminiPilotFixture } = module.exports;
+  const { GEMINI_PILOT_CASES, getGeminiPilotFixture } = compiledModule.exports;
   assert.equal(GEMINI_PILOT_CASES.length, 7);
   assert.equal(getGeminiPilotFixture("private text"), null);
   assert.equal(getGeminiPilotFixture("followup").conversation.length, 3);
@@ -73,7 +73,7 @@ const hybridOutput = ts.transpileModule(hybridSource, { compilerOptions: { targe
 const hybridModule = { exports: {} };
 let localCalls = [], localUrgency = "urgent", localType = "phishing", remoteOverride;
 new Function("require", "module", "exports", hybridOutput)((id) => {
-  if (id === "@/lib/ai/gemini-pilot") return { ...module.exports, runGeminiPilot: async (scenario) => {
+  if (id === "@/lib/ai/gemini-pilot") return { ...compiledModule.exports, runGeminiPilot: async (scenario) => {
     assert.ok(localCalls.length, "local first");
     return remoteOverride ?? runGeminiPilot(scenario);
   }};

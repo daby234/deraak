@@ -98,20 +98,25 @@ export function OwnerAiMonitor() {
     finally { setGeminiLoading(false); }
   }
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const res = await fetch("/api/owner/ai-monitor", { cache: "no-store" });
-      if (res.ok) setData((await res.json()) as MonitorData);
+      const res = await fetch("/api/owner/ai-monitor", { cache: "no-store", signal });
+      if (res.ok) {
+        const result = (await res.json()) as MonitorData;
+        if (!signal?.aborted) setData(result);
+      }
     } catch {
       /* تُعرض حالة غير متاحة */
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    const timer = setTimeout(() => { void load(controller.signal); }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [load]);
 
   async function toggleLab(enabled: boolean) {
@@ -184,7 +189,7 @@ export function OwnerAiMonitor() {
           })}
         </div>
         <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-          الرؤية (تحليل الصور): {data.status.vision ? "متاحة" : "غير متاحة"} — الفحص الحي استدعاء مصغّر مرتب (كلمتان) مؤقت 120 ثانية، لا يجرّب شيئاً مكلفاً.
+          الرؤية (تحليل الصور): {data.status.vision ? "متاحة" : "غير متاحة"} — هذه حالة التهيئة فقط، وليست اختبار اتصال حي. اختبار Gemini المنفصل أدناه يستخدم حالة اصطناعية عند طلبك.
         </p>
       </div>
 

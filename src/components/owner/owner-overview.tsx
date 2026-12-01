@@ -34,28 +34,32 @@ export function OwnerOverview() {
   const [loading, setLoading] = useState(true);
   const [at, setAt] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/owner/overview", { cache: "no-store" });
+      const res = await fetch("/api/owner/overview", { cache: "no-store", signal });
+      if (signal?.aborted) return;
       if (!res.ok) {
         setError(res.status === 401 ? "الجلسة غير صالحة — أعد الدخول عبر البوابة" : "تعذر جلب النظرة العامة");
         setMetrics(null);
         return;
       }
       const data = (await res.json()) as { metrics?: Metric[]; at?: string };
+      if (signal?.aborted) return;
       setMetrics(data.metrics ?? []);
       setAt(data.at ?? null);
     } catch {
-      setError("تعذر الاتصال بالخادم — أعد المحاولة");
+      if (!signal?.aborted) setError("تعذر الاتصال بالخادم — أعد المحاولة");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    const timer = setTimeout(() => { void load(controller.signal); }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [load]);
 
   if (loading) {

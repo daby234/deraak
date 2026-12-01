@@ -36,6 +36,7 @@ import {
 } from "@/lib/blackmail/constants";
 import { consumeReportPrefill } from "@/lib/ai/handoff";
 import { getVaultKey } from "@/lib/blackmail/vault-key";
+import { clearSubmissionAttempt, EXPIRED_SUBMISSION_GUIDANCE, submissionAttempt, type SubmissionAttempt } from "@/lib/blackmail/submission-key";
 import { addStoredCred } from "@/lib/blackmail/my-reports";
 import type { BlackmailTab } from "@/components/blackmail/blackmail-section";
 
@@ -74,20 +75,26 @@ export function BlackmailReportForm({ onNavigate }: { onNavigate: (t: BlackmailT
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(0); // عدد المرفقات المرفوعة حتى الآن
   const [error, setError] = useState<string | null>(null);
+  const [expiredAttempt, setExpiredAttempt] = useState(false);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const attemptRef = useRef<SubmissionAttempt | null>(null);
 
   const today = new Date().toISOString().slice(0, 10);
 
   // تعبئة مسبقة من محلل الابتزاز (CYBER AI) إن وُجدت مسودة محفوظة محلياً — إضافة لا تغيّر أي سلوك قائم
   useEffect(() => {
-    const prefill = consumeReportPrefill();
-    if (!prefill) return;
-    if (prefill.category && BLACKMAIL_CATEGORIES.some((c) => c === prefill.category)) setCategory(prefill.category);
-    if (prefill.platform && BLACKMAIL_PLATFORMS.some((p) => p === prefill.platform)) setPlatform(prefill.platform);
-    if (prefill.description && prefill.description.length >= 20) setDescription(prefill.description.slice(0, 2000));
-    if (prefill.suspectHint) setSuspectHint(prefill.suspectHint.slice(0, 300));
-    toast.info(prefill.source ? `مسودة بلاغ من ${prefill.source} — راجعها وعدّلها قبل الإرسال` : "مسودة بلاغ جاهزة — راجعها وعدّلها قبل الإرسال");
+    // Consume external storage only after mount; a cancelled mount must not lose the handoff.
+    const timer = window.setTimeout(() => {
+      const prefill = consumeReportPrefill();
+      if (!prefill) return;
+      if (prefill.category && BLACKMAIL_CATEGORIES.some((c) => c === prefill.category)) setCategory(prefill.category);
+      if (prefill.platform && BLACKMAIL_PLATFORMS.some((p) => p === prefill.platform)) setPlatform(prefill.platform);
+      if (prefill.description && prefill.description.length >= 20) setDescription(prefill.description.slice(0, 2000));
+      if (prefill.suspectHint) setSuspectHint(prefill.suspectHint.slice(0, 300));
+      toast.info(prefill.source ? `مسودة بلاغ من ${prefill.source} — راجعها وعدّلها قبل الإرسال` : "مسودة بلاغ جاهزة — راجعها وعدّلها قبل الإرسال");
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   function addFiles(list: FileList | null) {
@@ -118,7 +125,7 @@ export function BlackmailReportForm({ onNavigate }: { onNavigate: (t: BlackmailT
     if (!platform) return "اختر المنصة التي حدثت عبرها";
     if (description.trim().length < 20) return "الوصف قصير جداً — اكتب 20 حرفاً على الأقل";
     if (description.length > 2000) return "الوصف طويل جداً — الحد 2000 حرف";
-    if (contactPref !== "none" && !contactValue.trim()) return "اخترت قناة تواصل — اكتب عنوانها أو غيّر الاختيار إلى «بدون تواصل»";
+    if ((contactPref === "email" || contactPref === "messenger") && !contactValue.trim()) return "اخترت قناة تواصل — اكتب عنوانها أو غيّر الاختيار إلى «بدون تواصل»";
     if (contactPref === "email" && contactValue.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactValue.trim())) {
       return "صيغة البريد الإلكتروني غير صحيحة";
     }
@@ -126,31 +133,43 @@ export function BlackmailReportForm({ onNavigate }: { onNavigate: (t: BlackmailT
   }
 
   async function submit() {
+    if (submitting) return;
     const v = validate();
     if (v) {
       setError(v);
       return;
     }
     setError(null);
+    setExpiredAttempt(false);
     setSubmitting(true);
     setUploading(0);
     try {
+      const payload = {
+        category,
+        platform,
+        description: description.trim(),
+        suspectHint: suspectHint.trim(),
+        incidentDate,
+        contactPref,
+        contactValue: contactPref === "none" || contactPref === "inapp" ? "" : contactValue.trim(),
+      };
+      const attempt = await submissionAttempt(payload, attemptRef.current, "report-form");
+      attemptRef.current = attempt;
       const res = await fetch("/api/blackmail/report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          category,
-          platform,
-          description: description.trim(),
-          suspectHint: suspectHint.trim(),
-          incidentDate,
-          contactPref,
-          contactValue: contactPref === "none" ? "" : contactValue.trim(),
-        }),
+        body: JSON.stringify({ ...payload, idempotencyKey: attempt.idempotencyKey }),
+        signal: AbortSignal.timeout(30_000),
+        cache: "no-store",
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "تعذر إرسال البلاغ — أعد المحاولة");
+      const data = await res.json().catch(() => null);
+      if (res.status === 410) {
+        setExpiredAttempt(true);
+        setError(EXPIRED_SUBMISSION_GUIDANCE);
+        return;
+      }
+      if (!res.ok || typeof data?.reference !== "string" || typeof data?.accessCode !== "string") {
+        setError(data?.error ?? data?.note ?? "لم يكتمل إيصال البلاغ — أعد المحاولة بنفس النموذج");
         return;
       }
 
@@ -160,32 +179,41 @@ export function BlackmailReportForm({ onNavigate }: { onNavigate: (t: BlackmailT
         accessCode: data.accessCode,
         deletionPin: data.deletionPin ?? "",
       };
+      // Show the durable receipt before optional uploads; their failure must never hide its secrets.
+      setResult(saved);
+      toast.success("تم استلام بلاغك بنجاح 🛡️");
+      try {
+        window.sessionStorage.setItem("deraak:track-prefill", JSON.stringify({ reference: saved.reference, accessCode: saved.accessCode }));
+        window.dispatchEvent(new CustomEvent("deraak:track-prefill"));
+      } catch { /* The visible receipt remains available when storage is blocked. */ }
       // حفظ بيانات الحذف الذاتي على هذا الجهاز — راحة استخدام فقط، والخادم يتحقق دائماً
       if (saved.deletionPin) {
         addStoredCred({ type: "blackmail", reference: saved.reference, pin: saved.deletionPin, createdAt: new Date().toISOString() });
       }
       if (attachments.length > 0) {
-        const key = getVaultKey();
         for (let i = 0; i < attachments.length; i++) {
-          const fd = new FormData();
-          fd.append("file", attachments[i].file);
-          fd.append("category", attachments[i].category);
-          fd.append("reportRef", saved.reference);
-          const up = await fetch("/api/blackmail/evidence", {
-            method: "POST",
-            headers: { "x-vault-key": key },
-            body: fd,
-          });
-          if (!up.ok) {
-            const upData = await up.json().catch(() => ({}));
-            toast.warning(`بلاغك محفوظ، لكن فشل رفعه «${attachments[i].file.name}» — ${upData.error ?? "أعد رفعه من الخزانة"}`);
+          try {
+            const fd = new FormData();
+            fd.append("file", attachments[i].file);
+            fd.append("category", attachments[i].category);
+            fd.append("reportRef", saved.reference);
+            const up = await fetch("/api/blackmail/evidence", {
+              method: "POST",
+              headers: { "x-vault-key": getVaultKey(), "x-report-code": saved.accessCode },
+              body: fd,
+              signal: AbortSignal.timeout(30_000),
+            });
+            if (!up.ok) {
+              const upData = await up.json().catch(() => ({}));
+              toast.warning(`بلاغك محفوظ، لكن تعذر رفع «${attachments[i].file.name}» — ${upData.error ?? "أعد رفعه من الخزانة"}`);
+            }
+          } catch {
+            toast.warning(`بلاغك محفوظ ورموزه ظاهرة. تعذر رفع «${attachments[i].file.name}» — يمكنك رفعه لاحقاً من الخزانة`);
+          } finally {
+            setUploading(i + 1);
           }
-          setUploading(i + 1);
         }
       }
-
-      setResult(saved);
-      toast.success("تم استلام بلاغك بنجاح 🛡️");
     } catch {
       setError("انقطع الاتصال — تحقق من الشبكة وأعد المحاولة");
     } finally {
@@ -211,6 +239,7 @@ export function BlackmailReportForm({ onNavigate }: { onNavigate: (t: BlackmailT
             بلاغك الآن في قاعدة المنصة بانتظار المراجعة. لم يُنشر ولا أُرسل لأي جهة.
           </AlertDescription>
         </Alert>
+        {submitting && attachments.length > 0 && <p role="status" className="text-xs text-muted-foreground">بلاغك محفوظ. جارٍ إكمال المرفقات: {uploading} من {attachments.length}</p>}
 
         <div className="rounded-xl border border-violet-500/40 bg-violet-500/5 p-4 sm:p-5">
           <p className="text-sm font-bold text-foreground">احفظ هذين الرمزين الآن — لن نستطيع استعادتهما لاحقاً:</p>
@@ -252,7 +281,7 @@ export function BlackmailReportForm({ onNavigate }: { onNavigate: (t: BlackmailT
           <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-amber-300">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
             رمزا التتبع والحذف يُعرضان هذه المرة فقط ولا يُحفظان نصاً — اكتبهما في ورقة آمنة أو مدير كلمات مرور.
-            حُفظا أيضاً على هذا الجهاز في «إدارة بلاغاتي» — امسحهما من هناك على أجهزة ليست لك.
+            قد يُحفظ رمز الحذف على هذا الجهاز في «إدارة بلاغاتي» إذا سمح المتصفح؛ احفظ كلا الرمزين بنفسك وامسح بياناتك من الأجهزة المشتركة.
           </p>
         </div>
 
@@ -264,7 +293,11 @@ export function BlackmailReportForm({ onNavigate }: { onNavigate: (t: BlackmailT
           <Button
             variant="outline"
             className="gap-2"
+            disabled={submitting}
             onClick={() => {
+              attemptRef.current = null;
+              clearSubmissionAttempt("report-form");
+              setExpiredAttempt(false);
               setResult(null);
               setCategory("");
               setPlatform("");
@@ -384,7 +417,7 @@ export function BlackmailReportForm({ onNavigate }: { onNavigate: (t: BlackmailT
               </div>
             ))}
           </RadioGroup>
-          {contactPref !== "none" && (
+          {(contactPref === "email" || contactPref === "messenger") && (
             <div className="mt-3">
               <Label htmlFor="ab-contact-value" className="text-sm font-bold">عنوان القناة (اسم مستخدم أو بريد — بلا أرقام هواتف)</Label>
               <Input
@@ -444,6 +477,23 @@ export function BlackmailReportForm({ onNavigate }: { onNavigate: (t: BlackmailT
           <div role="alert" className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-sm font-bold text-red-300">
             {error}
           </div>
+        )}
+        {expiredAttempt && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={submitting}
+            className="mt-3"
+            onClick={() => {
+              clearSubmissionAttempt("report-form");
+              attemptRef.current = null;
+              setExpiredAttempt(false);
+              setError(null);
+              // Keep the draft, attachments, and any saved tracking/deletion codes.
+            }}
+          >
+            بدء بلاغ جديد بهذه البيانات
+          </Button>
         )}
 
         <div className="mt-5 flex flex-wrap items-center gap-3">

@@ -48,7 +48,7 @@ export function getSupervisorAccess(): SupervisorAccess {
 export async function refreshSupervisorAccess(): Promise<SupervisorAccess> {
   if (typeof window === "undefined") return ANON;
   if (!inflight) {
-    inflight = fetch("/api/me/role", { cache: "no-store" })
+    inflight = fetch("/api/me/role", { cache: "no-store", signal: AbortSignal.timeout(10_000) })
       .then((r) => (r.ok ? r.json() : ANON))
       .then((j: SupervisorAccess) => {
         cached = {
@@ -62,7 +62,11 @@ export async function refreshSupervisorAccess(): Promise<SupervisorAccess> {
         window.dispatchEvent(new CustomEvent(ACCESS_EVENT));
         return cached;
       })
-      .catch(() => ANON)
+      .catch(() => {
+        cached = ANON;
+        window.dispatchEvent(new CustomEvent(ACCESS_EVENT));
+        return ANON;
+      })
       .finally(() => {
         inflight = null;
       });

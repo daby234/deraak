@@ -31,7 +31,7 @@ export default function Error({
             حدث خطأ غير متوقع
           </h1>
           <p className="text-muted-foreground leading-relaxed">
-            لا تقلق — سجل فحوصاتك محفوظ على جهازك ولم يتأثر بشيء.
+            يمكنك إعادة المحاولة. احفظ أي رموز متابعة ظاهرة قبل تحديث الصفحة إن أمكن.
             جرّب إعادة المحاولة، وغالباً سيعمل التطبيق مباشرة.
           </p>
         </div>
@@ -50,7 +50,7 @@ export default function Error({
             تحديث الصفحة
           </Button>
           <Button
-            onClick={() => (window.location.href = "/")}
+            onClick={() => window.location.assign(new URL("/", window.location.origin).toString())}
             variant="ghost"
             className="gap-2"
             size="lg"

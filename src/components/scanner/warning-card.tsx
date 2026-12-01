@@ -33,39 +33,49 @@ export function WarningCardButton({
   const [blob, setBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const openRef = useRef(false);
+  const previewRef = useRef<string | null>(null);
+  const generationRef = useRef(0);
 
   useEffect(() => {
     openRef.current = open;
   }, [open]);
 
   const revoke = useCallback(() => {
-    setPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    previewRef.current = null;
+    setPreviewUrl(null);
     setBlob(null);
   }, []);
 
   // إلغاء رابط المعاينة عند الإغلاق أو إلغاء تحميل المكون — لا تسريب ذاكرة
-  useEffect(() => {
-    if (!open) revoke();
-  }, [open, revoke]);
-  useEffect(() => revoke, [revoke]);
+  useEffect(() => () => {
+    generationRef.current++;
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+  }, []);
+
+  function changeOpen(next: boolean) {
+    openRef.current = next;
+    setOpen(next);
+    if (!next) { generationRef.current++; revoke(); setBusy(false); }
+  }
 
   async function generate() {
+    const generation = ++generationRef.current;
     setBusy(true);
     try {
       const b = await generateWarningCard(data);
       // أُغلقت النافذة أثناء التوليد؟ لا نطبّق النتيجة ولا نُنشئ رابطاً يتيمة
-      if (!openRef.current) return;
+      if (!openRef.current || generation !== generationRef.current) return;
       setBlob(b);
-      setPreviewUrl(URL.createObjectURL(b));
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+      previewRef.current = URL.createObjectURL(b);
+      setPreviewUrl(previewRef.current);
     } catch (e) {
       console.error("warning-card:", e);
       toast.error("تعذر توليد البطاقة — جرب مجدداً");
-      setOpen(false);
+      changeOpen(false);
     } finally {
-      setBusy(false);
+      if (generation === generationRef.current) setBusy(false);
     }
   }
 
@@ -117,7 +127,7 @@ export function WarningCardButton({
       <Button
         type="button"
         onClick={() => {
-          setOpen(true);
+          changeOpen(true);
           void generate();
         }}
         className={
@@ -130,7 +140,7 @@ export function WarningCardButton({
         {label}
       </Button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={changeOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-card sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">

@@ -3,8 +3,8 @@ import { z } from "zod";
 import { checkAiRateShared, type AiRateKind } from "@/lib/ai/rate-limit";
 import { validateUploadFile } from "@/lib/ai/file-validate";
 import { scanCodeOrConfig, scanEmailOrMessage, type StaticScanResult } from "@/lib/ai/file-scan";
-import { chatJson, sanitizeText } from "@/lib/ai/zai";
-import { LAB_REVIEW_SYSTEM } from "@/lib/ai/prompts";
+import { sanitizeText } from "@/lib/ai/zai";
+import { readBoundedJson, RequestBodyError } from "@/lib/security/request-body";
 import { getIP } from "@/lib/auth/ip";
 import { recordAiCall, recordAiReject } from "@/lib/ai/metrics";
 
@@ -29,7 +29,7 @@ const bodySchema = z.object({
   dataBase64: z.string().max(400_000), // ~256KB بعد الترميز
   /** نوع الفحص: كود/إعدادات أو بريد/رسالة */
   mode: z.enum(["code-config", "email-message"]).default("code-config"),
-  /** موافقة قراءة خبير إضافية عبر نموذج خارجي — false = قواعد محلية حصراً */
+  /** Legacy clients may send this flag; external review is unavailable. */
   consent: z.boolean().default(false),
 });
 
@@ -47,16 +47,16 @@ export async function POST(request: Request) {
 
   let parsedBody: z.infer<typeof bodySchema>;
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request, 420 * 1024);
     const parsed = bodySchema.safeParse(body);
     if (!parsed.success) {
       recordAiReject("filescan", "validation");
       return bad(parsed.error.issues[0]?.message ?? "بيانات غير صالحة");
     }
     parsedBody = parsed.data;
-  } catch {
+  } catch (error) {
     recordAiReject("filescan", "validation");
-    return bad("بيانات غير صالحة");
+    return bad("بيانات غير صالحة أو أكبر من الحد المسموح", error instanceof RequestBodyError ? error.status : 400);
   }
 
   // التحقق الحقيقي: التوقيع (نص فعلاً؟) + الحجم + البصمة — بلا أي فك ثنائي
@@ -72,46 +72,8 @@ export async function POST(request: Request) {
 
   recordAiCall("filescan", { mode: "local", bytes: v.buffer.length });
 
-  // قراءة خبير إضافية عبر النموذج — فقط بموافقة صريحة، وإلا القواعد وحدها بصدق
-  if (parsedBody.consent) {
-    const findingsBrief = result.findings
-      .slice(0, 10)
-      .map((f) => `- ${f.title} (خطورة: ${f.severity}، ثقة: ${f.confidence})`)
-      .join("\n");
-    const payload =
-      `الملف: ${sanitizeText(parsedBody.name, 60)} — أسطر: ${result.stats.lines}، روابط: ${result.stats.urls}\n` +
-      `مؤشرات القواعد الساكنة (الأسرار مغطاة ولا يجب كشف قيمها):\n${findingsBrief || "لا شيء"}\n\n` +
-      `مقتطف هيكلي محدود (بلا أسرار — أول 3000 محرف بعد تصفية قيم مفاتيح مكتشفة):\n${maskKnownSecrets(text, result).slice(0, 3000)}`;
-
-    const advisory = await chatJson<{ advisory?: string; priorities?: unknown; note?: string }>(LAB_REVIEW_SYSTEM, payload, 30_000);
-    if (advisory && typeof advisory.advisory === "string") {
-      const priorities = Array.isArray(advisory.priorities)
-        ? advisory.priorities
-            .map((p) => {
-              const o = p as Record<string, unknown>;
-              return { title: sanitizeText(String(o?.title ?? ""), 120), detail: sanitizeText(String(o?.detail ?? ""), 300) };
-            })
-            .filter((p) => p.title && p.detail)
-            .slice(0, 5)
-        : [];
-      return NextResponse.json({
-        ...result,
-        meta: { sha256: v.meta.sha256, sizeBytes: v.meta.sizeBytes, name: sanitizeText(parsedBody.name, 60), mode: parsedBody.mode },
-        expert: {
-          mode: "ai" as const,
-          advisory: sanitizeText(advisory.advisory, 900),
-          priorities,
-          note: sanitizeText(String(advisory.note ?? ""), 240),
-        },
-      });
-    }
-    // النموذج فشل — نعُد بالقواعد مع ملاحظة صادقة
-    return NextResponse.json({
-      ...result,
-      meta: { sha256: v.meta.sha256, sizeBytes: v.meta.sizeBytes, name: sanitizeText(parsedBody.name, 60), mode: parsedBody.mode },
-      expert: { mode: "local" as const, advisory: "", priorities: [], note: "قراءة الخبير عبر النموذج غير متاحة الآن — النتيجة من القواعد الساكنة المحلية وحدها." },
-    });
-  }
+  // External review is not enabled. Retired provider adapters must not be
+  // reactivated globally: other historical callers hold private case data.
 
   return NextResponse.json({
     ...result,
@@ -120,22 +82,7 @@ export async function POST(request: Request) {
       mode: "local" as const,
       advisory: "",
       priorities: [],
-      note: "وضع الخصوصية المحلي: لم يُرسل أي جزء من الملف لخدمة خارجية — النتيجة من القواعد الساكنة حصراً. فعّل قراءة الخبير إن أردت تعليقاً أعمق.",
+      note: "وضع الخصوصية المحلي: لم يُرسل أي جزء من الملف لخدمة خارجية — النتيجة من القواعد الساكنة حصراً. قراءة الخبير الخارجي غير مفعّلة في هذا الإصدار.",
     },
   });
-}
-
-/** تصفية قيم الأسرار المكتشفة من المقتطف قبل إرساله للنموذج — طبقة ثانية فوق التغطية */
-function maskKnownSecrets(text: string, result: StaticScanResult): string {
-  let masked = text;
-  const secretLines = result.findings.filter((f) => ["openai-key", "aws-key", "github-token", "slack-token", "private-key", "jwt", "bot-token", "hex-secret", "connection-string"].includes(f.id));
-  for (const f of secretLines) {
-    if (!f.line) continue;
-    const lines = masked.split(/\r?\n/);
-    if (f.line - 1 < lines.length) {
-      lines[f.line - 1] = lines[f.line - 1].replace(/[A-Za-z0-9+/=_:-]{24,}/g, "«قيمة مغطاة»");
-      masked = lines.join("\n");
-    }
-  }
-  return masked;
 }

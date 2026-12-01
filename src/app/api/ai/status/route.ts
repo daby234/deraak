@@ -1,22 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAiStatus } from "@/lib/ai/status";
 import { ownerFromRequest } from "@/lib/auth/owner-auth";
-import { checkAiRate, checkAiRateShared, type AiRateKind } from "@/lib/ai/rate-limit";
+import { checkAiRate } from "@/lib/ai/rate-limit";
 import { getIP } from "@/lib/auth/ip";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * GET /api/ai/status — تشخيص حالة المحركات بصدق خادمي بلا أسرار.
- *
- * - الزيارة العامة: فحص سطحي رخيص مؤقت 60 ثانية — «configured/unavailable»
- *   فقط (تهيئة عميل/وجود مفتاح) بلا أي استدعاء نموذج مدفوع.
- * - ?deep=1: فحص حي مصغّر (completion من كلمتين + ping OpenAI) — للمالك
- *   حصراً بجلسة سارية، مؤقت 120 ثانية وحد معدل صارم خاص. لا يعلن «يعمل»
- *   دون تجربة، ولا يجرّب شيئاً مكلفاً في زيارة عامة.
- * لا يُكشف أي مفتاح أو إعداد خاص — حالات وملصقات عربية فقط.
- */
+/** Configuration-only status. No automatic paid health probe is performed. */
 export async function GET(req: NextRequest) {
   const ip = getIP(req);
   // حد معدل رخيص يمنع ضخ السطح العام — الذاكرة تكفي هنا (النقطة مجانية)
@@ -27,20 +18,13 @@ export async function GET(req: NextRequest) {
 
   const url = new URL(req.url);
   const wantsDeep = url.searchParams.get("deep") === "1";
-  let deep = false;
   if (wantsDeep) {
-    // العمق الإداري: جلسة مالك صارمة + حد مشترك صارم (fail-closed)
     const owner = await ownerFromRequest(req);
-    if (owner) {
-      const shared = await checkAiRateShared(ip, "lab");
-      deep = shared.allowed;
-      if (!shared.allowed) {
-        return NextResponse.json({ error: "فحوصات عميقة كثيرة — انتظر", retryAfterSec: shared.retryAfterSec }, { status: 429 });
-      }
-    }
+    if (!owner) return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+    return NextResponse.json({ error: "الفحص الحي لهذا المحرك غير مفعّل؛ هذه الواجهة تعرض حالة التهيئة فقط", code: "live-probe-unavailable" }, { status: 409, headers: { "Cache-Control": "no-store" } });
   }
 
-  const report = await getAiStatus(deep);
+  const report = await getAiStatus(false);
   return NextResponse.json(report, {
     headers: { "Cache-Control": "no-store, max-age=0" },
   });

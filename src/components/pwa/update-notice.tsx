@@ -17,6 +17,10 @@ export function UpdateNotice() {
 
   useEffect(() => {
     let cancelled = false;
+    let hadController = "serviceWorker" in navigator && !!navigator.serviceWorker.controller;
+    const rememberVersion = (version: string) => {
+      try { localStorage.setItem(LS_KEY, version); } catch { /* Reload still works with storage blocked. */ }
+    };
 
     async function checkVersion() {
       try {
@@ -25,7 +29,8 @@ export function UpdateNotice() {
         const data = (await res.json()) as { version: string };
         if (cancelled || !data.version) return;
 
-        const stored = localStorage.getItem(LS_KEY);
+        let stored: string | null = null;
+        try { stored = localStorage.getItem(LS_KEY); } catch { /* Compare the rendered version directly. */ }
         const renderedVersion = document.querySelector('meta[name="app-version"]')?.getAttribute("content");
         if ((renderedVersion && renderedVersion !== data.version) || (stored && stored !== data.version)) {
           // إن كانت الصفحة المعروضة هي نفسها النسخة الحية فقد أعادها
@@ -34,7 +39,7 @@ export function UpdateNotice() {
             .querySelector('meta[name="app-version"]')
             ?.getAttribute("content");
           if (metaVersion && metaVersion === data.version) {
-            localStorage.setItem(LS_KEY, data.version);
+            rememberVersion(data.version);
             return;
           }
           toast.info("🛡️ نسخة جديدة من درعك متوفرة الآن", {
@@ -43,13 +48,13 @@ export function UpdateNotice() {
             action: {
               label: "حدّث الآن",
               onClick: () => {
-                localStorage.setItem(LS_KEY, data.version);
+                rememberVersion(data.version);
                 window.location.reload();
               },
             },
           });
         } else if (!stored) {
-          localStorage.setItem(LS_KEY, data.version);
+          rememberVersion(data.version);
         }
       } catch {
         /* الخادم متقطع — نحاول في الدورة القادمة */
@@ -63,6 +68,7 @@ export function UpdateNotice() {
       // أول ادعاء بعد التسجيل (الصفحة لم تكن محكومة بـ SW قبلها) ليس تحديثاً —
       // إظهار التنبيه هنا يعني توستاً زائفاً عند كل زيارة أولى يغطي الشريط السفلي
       if (!navigator.serviceWorker.controller) return;
+      if (!hadController) { hadController = true; return; }
       if (reloading.current) return;
       reloading.current = true;
       toast.info("🛡️ اكتمل تحديث درعك", {

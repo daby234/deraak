@@ -77,7 +77,8 @@ export function MySavedReports() {
   }, [user]);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   // للزائر — توضيح بلا إلحاق: حساب اختياري والتتبع بالرموز يعمل دائماً

@@ -7,7 +7,7 @@
  * - المفاتيح بصمات HMAC للعنوان حصراً — لا IP خام في القاعدة أو المفاتيح.
  * - المسارات الحرجة أمنياً صارمة fail-closed: تعطل الخلفية المشتركة = رفض 503
  *   مؤقت (بلا محاولات غير محدودة أبداً) — تقديم البلاغ وتخمين رموز الحذف/التتبع.
- * - القرائات المتسامحة (تتبع/خزانة) تخفض للذاكرة بشكل موثق عند التعطل — لا حجب
+ * - قراءة الخزانة تخفض للذاكرة بشكل موثق عند التعطل — لا حجب
  *   عشوائي للضحايا في القراءة.
  * - معالجة الإدارة (رموز الحذف) تظل fail-closed بالكامل حتى في فحص الحجب.
  */
@@ -41,12 +41,12 @@ export async function checkSubmitRate(ip: string): Promise<StrictRateVerdict> {
 }
 
 /**
- * تتبع البلاغ: 15 خلال الدقيقة و60 خلال 10 دقائق — أرحم من التقديم؛ خلية
- * مشتركة متسامحة (تعطل الخلفية يخفض للذاكرة — قراءة لا تُحجب عشوائياً).
+ * تتبع البلاغ: 15 خلال الدقيقة و60 خلال 10 دقائق؛ الرمز يفتح رسائل خاصة،
+ * لذا يفشل التحقق مغلقاً عند تعطل العدادات المشتركة (لا تخمين بلا سقف).
  */
 export async function checkTrackRate(ip: string): Promise<StrictRateVerdict> {
-  const minute = await limitKeyedShared(await keyOf(ip, "bm-track:m1"), 15, 60_000);
-  const window = await limitKeyedShared(await keyOf(ip, "bm-track:w10"), 60, 10 * 60_000);
+  const minute = await limitKeyedSharedStrict(await keyOf(ip, "bm-track:m1"), 15, 60_000);
+  const window = await limitKeyedSharedStrict(await keyOf(ip, "bm-track:w10"), 60, 10 * 60_000);
   return combine(minute, window);
 }
 

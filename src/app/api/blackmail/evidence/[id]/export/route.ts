@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { RequestBodyError, readBoundedJson } from "@/lib/security/request-body";
+import { privateJson } from "@/lib/blackmail/private-response";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { checkVaultRate } from "@/lib/blackmail/rate-limit";
@@ -27,23 +28,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const ip = getIP(request);
   const rate = await checkVaultRate(ip);
   if (!rate.allowed) {
-    return NextResponse.json({ error: `طلبات كثيرة — انتظر ${rate.retryAfterSec ?? 60} ثانية` }, { status: 429 });
+    return privateJson({ error: `طلبات كثيرة — انتظر ${rate.retryAfterSec ?? 60} ثانية` }, { status: 429 });
   }
   const { id } = await params;
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
+    body = await readBoundedJson(request, 4096);
+  } catch (error) {
+    return privateJson({ error: "بيانات غير صالحة أو تجاوزت حد الطلب" }, { status: error instanceof RequestBodyError ? error.status : 400 });
   }
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" }, { status: 400 });
+    return privateJson({ error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" }, { status: 400 });
   }
   const { purpose, consent, reason } = parsed.data;
 
   if (purpose === "handoff" && (!consent || (reason ?? "").length < 10)) {
-    return NextResponse.json(
+    return privateJson(
       { error: "تسليم الجهة المصرحة يتطلب موافقة صريحة + سبباً موثقاً (10 أحرف على الأقل) — لا إحالة تلقائية" },
       { status: 400 }
     );
@@ -51,17 +52,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   try {
     const key = vaultKeyFrom(request);
-    if (!key) return NextResponse.json({ error: "مفتاح الخزانة مفقود" }, { status: 401 });
+    if (!key) return privateJson({ error: "مفتاح الخزانة مفقود" }, { status: 401 });
     const hashes = lookupHashes(key);
 
     const item = await db.evidenceFile.findFirst({
       where: { id, vaultKeyHash: { in: hashes } },
       select: {
         id: true, fileName: true, mimeType: true, sizeBytes: true, category: true,
-        sha256: true, encVersion: true, uploadedAt: true, note: true,
+        sha256: true, encVersion: true, uploadedAt: true, note: true, vaultKeyHash: true,
       },
     });
-    if (!item) return NextResponse.json(GENERIC, { status: 404 });
+    if (!item) return privateJson(GENERIC, { status: 404 });
 
     const [timeline, custody] = await Promise.all([
       db.forensicTimelineEvent.findMany({
@@ -94,14 +95,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     // سلسلة العهدة: كل تصدير يُسجل — لا تصدير صامت
     await db.evidenceCustodyEvent.create({
-      data: { evidenceId: id, vaultKeyHash: hashes[hashes.length - 1], action: purpose === "handoff" ? "export-handoff" : "export-victim", reason: purpose === "handoff" ? (reason ?? "").trim().slice(0, 300) : null },
+      data: { evidenceId: id, vaultKeyHash: item.vaultKeyHash, action: purpose === "handoff" ? "export-handoff" : "export-victim", reason: purpose === "handoff" ? (reason ?? "").trim().slice(0, 300) : null },
     });
 
-    return NextResponse.json(payload, {
+    return privateJson(payload, {
       headers: { "Cache-Control": "no-store", "Content-Disposition": "attachment; filename*=UTF-8''deraak-export.json" },
     });
   } catch (e) {
-    console.error("evidence/export:", e);
-    return NextResponse.json({ error: "تعذر إعداد التصدير" }, { status: 500 });
+    console.error("evidence/export:", e instanceof Error ? e.name : "unknown");
+    return privateJson({ error: "تعذر إعداد التصدير" }, { status: 500 });
   }
 }

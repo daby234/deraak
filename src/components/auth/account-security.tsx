@@ -8,7 +8,7 @@ import { useAuth } from "./auth-provider";
 /**
  * أمان الحساب — داخل صف «الإعدادات»:
  * - توثيق ملكية الهاتف برمز SMS (شرط الدخول بالهاتف لاحقاً) — الرمز
- *   لا يُعاد للعميل أبداً؛ في وضع العرض يطبعه الخادم في سجله فقط.
+ *   لا يُعاد للعميل أبداً؛ لا يظهر خيار الإرسال إلا عند توافر الخدمة.
  * - تغيير كلمة المرور (حسابات Google تضبط أول كلمة مرور هنا).
  * - حالة الحساب الإشرافية + سبب آخر إجراء + الاعتذارات وقراراتها.
  */
@@ -21,6 +21,8 @@ export function AccountSecurity() {
   const [phoneStage, setPhoneStage] = useState<"idle" | "await-code">("idle");
   const [phoneCode, setPhoneCode] = useState("");
   const [phonePending, setPhonePending] = useState(false);
+  const [phoneAvailable, setPhoneAvailable] = useState(false);
+  const [googleAvailable, setGoogleAvailable] = useState(false);
 
   // كلمة المرور
   const [currentPassword, setCurrentPassword] = useState("");
@@ -33,10 +35,11 @@ export function AccountSecurity() {
   const [appealMessage, setAppealMessage] = useState("");
   const [appealPending, setAppealPending] = useState(false);
 
-  const loadAppeals = useCallback(async () => {
-    const res = await fetch("/api/appeals", { cache: "no-store" });
+  const loadAppeals = useCallback(async (signal?: AbortSignal) => {
+    const res = await fetch("/api/appeals", { cache: "no-store", signal });
     if (res.ok) {
       const json = await res.json();
+      if (signal?.aborted) return;
       setAppeals(json.appeals ?? []);
       setLastAction(json.lastAction ?? null);
     } else {
@@ -45,8 +48,26 @@ export function AccountSecurity() {
   }, []);
 
   useEffect(() => {
-    void loadAppeals();
-  }, [loadAppeals]);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      if (user) void loadAppeals(controller.signal).catch(() => { if (!controller.signal.aborted) setAppeals([]); });
+    }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [loadAppeals, user]);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/auth/capabilities", { cache: "no-store" })
+      .then(async (res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (alive) {
+          setPhoneAvailable(data?.phoneVerification === true);
+          setGoogleAvailable(data?.google === true);
+        }
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
 
   if (!user) return null;
 
@@ -66,7 +87,9 @@ export function AccountSecurity() {
         return;
       }
       setPhoneStage("await-code");
-      toast.success(`أُرسل الرمز إلى ${json?.phone ?? json?.sentHint ?? "هاتفك"} — في وضع العرض يظهر في سجل الخادم`);
+      toast.success(`أُرسل الرمز إلى ${json?.sentHint ?? "هاتفك"}`);
+    } catch {
+      toast.error("تعذر الاتصال — أعد المحاولة");
     } finally {
       setPhonePending(false);
     }
@@ -164,7 +187,7 @@ export function AccountSecurity() {
           توثيق ملكية الهاتف {user.phoneVerified && <span className="text-emerald-400">✓ موثق</span>}
         </p>
         <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-          توثيق الرقم يفتح الدخول به بدل المعرف — الرمز يُرسل عبر موفر SMS المهيأ (وضع العرض: سجل الخادم).
+          {phoneAvailable ? "توثيق الرقم يفتح الدخول به بدل المعرف — لا تشارك رمز التحقق مع أي شخص." : "توثيق الهاتف غير متاح حالياً لأن إرسال رموز التحقق لم يُفعّل بعد."}
         </p>
         {phoneStage === "idle" ? (
           <form onSubmit={requestPhoneCode} className="mt-2.5 flex gap-2">
@@ -176,7 +199,7 @@ export function AccountSecurity() {
               placeholder={user.phoneVerified ? "رقم جديد لتوثيقه" : "رقم هاتفك"}
               className="h-10 flex-1 rounded-lg border border-primary/25 bg-background/60 px-3 text-left text-sm outline-none focus:border-primary/60"
             />
-            <button type="submit" disabled={phonePending || phone.trim().length < 7} className="rounded-lg border border-primary/35 bg-primary/10 px-3.5 text-[11px] font-extrabold text-primary disabled:opacity-50">
+            <button type="submit" disabled={phonePending || !phoneAvailable || phone.trim().length < 7} className="rounded-lg border border-primary/35 bg-primary/10 px-3.5 text-[11px] font-extrabold text-primary disabled:opacity-50">
               {phonePending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : "أرسل الرمز"}
             </button>
           </form>
@@ -214,6 +237,19 @@ export function AccountSecurity() {
             autoComplete="current-password"
             className="mt-2.5 h-10 w-full rounded-lg border border-primary/25 bg-background/60 px-3 text-left text-sm outline-none focus:border-primary/60"
           />
+        )}
+        {!user.hasPassword && (
+          <div className="mt-2.5 space-y-2">
+            <p className="text-[11px] leading-relaxed text-muted-foreground">إذا طلب منك تأكيد الهوية قبل ضبط أول كلمة مرور، سجل الدخول عبر Google من جديد. ستعود إلى الإعدادات لإكمال التغيير.</p>
+            <button
+              type="button"
+              disabled={passPending || !googleAvailable}
+              onClick={() => window.location.assign(new URL("/api/auth/google/start?intent=security", window.location.origin).toString())}
+              className="rounded-lg border border-primary/35 px-3 py-2 text-[11px] font-bold text-primary disabled:opacity-50"
+            >
+              {googleAvailable ? "تأكيد الهوية عبر Google" : "إعادة الدخول عبر Google غير متاحة حالياً"}
+            </button>
+          </div>
         )}
         <input
           type="password"

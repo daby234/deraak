@@ -83,7 +83,7 @@ function SessionsPanel() {
       setItems([]);
     }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, []);
 
   async function revoke(id: string) {
     setBusy(true);
@@ -148,9 +148,13 @@ function SessionsPanel() {
 }
 
 function TwoFaPanel() {
+  const { user, refresh } = useAuth();
+  const { navigate } = useShell();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [role, setRole] = useState<string>("user");
-  const [setup, setSetup] = useState<{ secret: string; otpauth: string; qr?: string } | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; otpauth: string; qr?: string; token: string } | null>(null);
+  const [primaryAuthFresh, setPrimaryAuthFresh] = useState(false);
+  const [googleReauthAvailable, setGoogleReauthAvailable] = useState(false);
   const [code, setCode] = useState("");
   const [pw, setPw] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -158,25 +162,40 @@ function TwoFaPanel() {
 
   async function loadStatus() {
     try {
-      const res = await fetch("/api/auth/2fa/setup", { cache: "no-store" });
+      const res = await fetch("/api/auth/2fa/setup", { cache: "no-store", signal: AbortSignal.timeout(15_000) });
       const j = await res.json().catch(() => null);
       if (res.ok && j) {
         setEnabled(!!j.totpEnabled);
         setRole(j.role ?? "user");
+        setPrimaryAuthFresh(j.primaryAuthFresh === true);
+        setGoogleReauthAvailable(j.googleReauthAvailable === true);
       }
     } catch {
       /* تجاهل — الحالة تبقى مجهولة */
     }
   }
-  useEffect(() => { loadStatus(); }, []);
+  useEffect(() => { const timer = window.setTimeout(() => { void loadStatus(); }, 0); return () => window.clearTimeout(timer); }, []);
 
   async function start() {
+    if (busy || enabled !== false) return;
+    if (user?.hasPassword && !pw) { toast.error("أدخل كلمة المرور الحالية لتأكيد بدء التفعيل"); return; }
+    if (!user?.hasPassword && !primaryAuthFresh) { toast.error("أكد هويتك عبر Google أولاً، ثم ارجع إلى الإعدادات"); return; }
     setBusy(true);
     try {
-      const res = await fetch("/api/auth/2fa/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const res = await fetch("/api/auth/2fa/setup", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(user?.hasPassword ? { password: pw } : {}),
+        cache: "no-store", signal: AbortSignal.timeout(20_000),
+      });
       const j = await res.json().catch(() => null);
+      if (j?.code === "primary-auth-required") setPrimaryAuthFresh(false);
       if (!res.ok) throw new Error(j?.error ?? "تعذر بدء التفعيل");
-      setSetup({ secret: j.secret, otpauth: j.otpauth, qr: j.qrDataUrl });
+      setPw("");
+      if (typeof j?.secret !== "string" || typeof j?.otpauth !== "string" || typeof j?.setupToken !== "string" || !j.setupToken) {
+        throw new Error("بيانات الإعداد غير مكتملة — أعد تأكيد هويتك وابدأ من جديد");
+      }
+      setSetup({ secret: j.secret, otpauth: j.otpauth, qr: j.qrDataUrl, token: j.setupToken });
+      setCode("");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذر بدء التفعيل");
     } finally {
@@ -185,9 +204,14 @@ function TwoFaPanel() {
   }
 
   async function confirm() {
+    if (busy || !setup || !/^\d{6}$/.test(code.trim())) return;
     setBusy(true);
     try {
-      const res = await fetch("/api/auth/2fa/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      const res = await fetch("/api/auth/2fa/confirm", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code.trim(), setupToken: setup.token }),
+        cache: "no-store", signal: AbortSignal.timeout(20_000),
+      });
       const j = await res.json().catch(() => null);
       if (!res.ok) throw new Error(j?.error ?? "الرمز غير صحيح");
       setCodes((j.backupCodes ?? []) as string[]);
@@ -211,7 +235,10 @@ function TwoFaPanel() {
       toast.success("أُوقف التحقق بخطوتين — يُفعّل مجدداً في أي وقت");
       setPw("");
       setCode("");
-      await loadStatus();
+      if (["admin", "moderator", "authority"].includes(role)) {
+        await refresh();
+        navigate("auth");
+      } else await loadStatus();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذر الإيقاف");
     } finally {
@@ -240,10 +267,10 @@ function TwoFaPanel() {
       <div className="space-y-3">
         <p className="text-xs text-muted-foreground">التحقق بخطوتين مفعّل — كل دخول جديد يتطلب الرمز المتجدد أو رمزاً احتياطياً.</p>
         <div className="space-y-2">
-          <input value={pw} onChange={(e) => setPw(e.target.value)} type="password" dir="ltr" placeholder="كلمة المرور الحالية (لإيقاف الحماية)" className="h-10 w-full rounded-lg border border-border/70 bg-background/40 px-3 text-sm" autoComplete="current-password" />
-          <input value={code} onChange={(e) => setCode(e.target.value)} dir="ltr" placeholder="أو رمز التطبيق (حسابات Google بلا كلمة مرور)" className="h-10 w-full rounded-lg border border-border/70 bg-background/40 px-3 text-sm" autoComplete="one-time-code" />
+          {user?.hasPassword && <input value={pw} onChange={(e) => setPw(e.target.value)} type="password" dir="ltr" placeholder="كلمة المرور الحالية" className="h-10 w-full rounded-lg border border-border/70 bg-background/40 px-3 text-sm" autoComplete="current-password" />}
+          <input value={code} onChange={(e) => setCode(e.target.value)} dir="ltr" placeholder="رمز التطبيق أو رمز احتياطي — مطلوب لتأكيد الإيقاف" className="h-10 w-full rounded-lg border border-border/70 bg-background/40 px-3 text-sm" autoComplete="one-time-code" />
         </div>
-        <Button size="sm" variant="outline" className="h-8 text-[11px]" disabled={busy || (!pw && !code)} onClick={disable}>إيقاف التحقق بخطوتين</Button>
+        <Button size="sm" variant="outline" className="h-8 text-[11px]" disabled={busy || !code || (user?.hasPassword && !pw)} onClick={disable}>إيقاف التحقق بخطوتين</Button>
         <p className="text-[11px] leading-relaxed text-muted-foreground/80">
           ملاحظة: حسابات الإشراف (مشرف/مدير) لن تحصل على جلسة جديدة قبل إعادة التفعيل — الإيقاف يُغلق الوصول الإشرافي.
         </p>
@@ -253,11 +280,30 @@ function TwoFaPanel() {
 
   return (
     <div className="space-y-3">
-      {(role === "moderator" || role === "admin") && (
+      {(["moderator", "admin", "authority"].includes(role)) && (
         <p className="text-xs font-bold text-amber-300">حسابك الإشرافي إلزامي التفعيل — لا جلسة جديدة قبل تفعيل التحقق بخطوتين.</p>
       )}
       {!setup ? (
-        <Button size="sm" className="h-8 text-[11px]" disabled={busy} onClick={start}>تفعيل التحقق بخطوتين</Button>
+        <div className="space-y-3">
+          {user?.hasPassword ? (
+            <label className="block space-y-2 text-xs text-muted-foreground">
+              <span>أدخل كلمة المرور الحالية لتأكيد إعداد التحقق بخطوتين.</span>
+              <input value={pw} onChange={(event) => setPw(event.target.value)} type="password" dir="ltr"
+                aria-label="كلمة المرور الحالية لبدء التحقق بخطوتين" autoComplete="current-password" maxLength={512}
+                className="h-10 w-full rounded-lg border border-border/70 bg-background/40 px-3 text-sm" disabled={busy} />
+            </label>
+          ) : !primaryAuthFresh ? (
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">أكد هويتك عبر Google من جديد، ثم ارجع إلى الإعدادات لإكمال التفعيل.</p>
+              <Button size="sm" variant="outline" className="h-8 text-[11px]" disabled={busy || !googleReauthAvailable}
+                onClick={() => { if (googleReauthAvailable) window.location.assign(new URL("/api/auth/google/start?intent=security", window.location.origin).href); }}>
+                تأكيد الهوية عبر Google
+              </Button>
+              {!googleReauthAvailable && <p className="text-xs text-amber-300">تسجيل الدخول عبر Google غير متاح حالياً — أعد المحاولة لاحقاً.</p>}
+            </div>
+          ) : <p className="text-xs text-muted-foreground">تم تأكيد هويتك حديثاً عبر Google. يمكنك بدء إعداد تطبيق المصادقة.</p>}
+          <Button size="sm" className="h-8 text-[11px]" disabled={busy || (user?.hasPassword ? !pw : !primaryAuthFresh)} onClick={start}>تفعيل التحقق بخطوتين</Button>
+        </div>
       ) : (
         <div className="space-y-3">
           {setup.qr && <img src={setup.qr} alt="رمز QR للتحقق بخطوتين" className="mx-auto h-40 w-40 rounded-xl bg-white p-2" />}
@@ -266,11 +312,15 @@ function TwoFaPanel() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
             dir="ltr"
+            inputMode="numeric"
+            maxLength={6}
             placeholder="الرمز الحالي من التطبيق — 000000"
             className="h-10 w-full rounded-lg border border-border/70 bg-background/40 px-3 text-center text-sm font-bold tracking-[0.4em]"
             autoComplete="one-time-code"
           />
-          <Button size="sm" className="h-8 w-full text-[11px]" disabled={busy || code.length < 6} onClick={confirm}>تأكيد وتفعيل</Button>
+          <Button size="sm" className="h-8 w-full text-[11px]" disabled={busy || !/^\d{6}$/.test(code.trim())} onClick={confirm}>تأكيد وتفعيل</Button>
+          <Button size="sm" variant="outline" className="h-8 w-full text-[11px]" disabled={busy}
+            onClick={() => { setSetup(null); setCode(""); setPw(""); }}>بدء الإعداد من جديد</Button>
         </div>
       )}
     </div>
@@ -449,7 +499,8 @@ export function SettingsView() {
 
   /** تسجيل الخروج — إنهاء جلسة درعك (إن وُجدت) + مسح الهوية المجهولة والسجل من الجهاز */
   async function handleLogout() {
-    await authLogout(); // ينهي جلسة الخادم ويحذف الرمز المحلي — آمن حتى لحالة المجهول
+    try { await authLogout(); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "تعذر تسجيل الخروج — أعد المحاولة"); return; }
     clearHistory();
     resetClientId();
     try {

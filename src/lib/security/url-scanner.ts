@@ -8,6 +8,7 @@
  * ولا يُحسب كدليل أمان، ولا يُمنح أي رابط حكم «آمن» بلا أدلة كافية.
  */
 import tls from "node:tls";
+import { isIP } from "node:net";
 import { extractHost, BRANDS, type Verdict } from "@/lib/scanner";
 import {
   getPhishingDomains,
@@ -19,7 +20,8 @@ import {
   otxLookup,
   type FeedMeta,
 } from "./feeds";
-import { guardOutboundUrl } from "./ssrf-guard";
+import { guardOutboundUrl, pinnedLookup, withAbort, type ApprovedTarget } from "./ssrf-guard";
+import { guardedGet } from "./guarded-http";
 
 export type {
   TestStatus,
@@ -164,11 +166,11 @@ function testStructure(rawUrl: string, url: URL, host: string): TestResult {
 }
 
 /** 2) كشف التصيّد — قائمة Phishing Army المجمّعة + GSB اختياري */
-async function testPhishing(url: URL, host: string): Promise<{ result: TestResult; meta: FeedMeta | null }> {
+async function testPhishing(url: URL, host: string, signal?: AbortSignal): Promise<{ result: TestResult; meta: FeedMeta | null }> {
   const t0 = Date.now();
   const W = 25;
   const sources: string[] = [];
-  const { set: phish, meta } = await getPhishingDomains();
+  const { set: phish, meta } = await withAbort(getPhishingDomains(), signal);
   const reasons: string[] = [];
   let flagged = false;
 
@@ -182,7 +184,7 @@ async function testPhishing(url: URL, host: string): Promise<{ result: TestResul
     }
   }
 
-  const gsb = await gsbLookup(url.toString());
+  const gsb = await gsbLookup(url.toString(), signal);
   if (gsb.available && !gsb.error && gsb.matches) {
     sources.push("google-safe-browsing");
     if (gsb.matches.some((m) => m.threatType === "SOCIAL_ENGINEERING")) {
@@ -224,7 +226,7 @@ async function testPhishing(url: URL, host: string): Promise<{ result: TestResul
 }
 
 /** 3) سمعة النطاق — تقاطع كل مصادر التهديدات على مستوى المضيف وIP */
-async function testReputation(url: URL, host: string, ips: string[]): Promise<{ result: TestResult; sourceMetas: FeedMeta[] }> {
+async function testReputation(url: URL, host: string, ips: string[], signal?: AbortSignal): Promise<{ result: TestResult; sourceMetas: FeedMeta[] }> {
   const t0 = Date.now();
   const W = 15;
   const sources: string[] = [];
@@ -232,13 +234,13 @@ async function testReputation(url: URL, host: string, ips: string[]): Promise<{ 
   const signals: string[] = [];
   let available = 0;
 
-  const phish = await getPhishingDomains();
+  const phish = await withAbort(getPhishingDomains(), signal);
   if (phish.meta) {
     sourceMetas.push(phish.meta);
     sources.push("phishing-army");
     available++;
   }
-  const mal = await getMalwareHosts();
+  const mal = await withAbort(getMalwareHosts(), signal);
   if (mal.set && mal.meta) {
     sourceMetas.push(mal.meta);
     sources.push("botvrij");
@@ -250,7 +252,7 @@ async function testReputation(url: URL, host: string, ips: string[]): Promise<{ 
   }
 
   // سمعة الـ IP — CINS Army
-  const cins = await getCinsBadIps();
+  const cins = await withAbort(getCinsBadIps(), signal);
   if (cins.set && cins.meta) {
     sourceMetas.push(cins.meta);
     sources.push("cins-army");
@@ -261,7 +263,7 @@ async function testReputation(url: URL, host: string, ips: string[]): Promise<{ 
     }
   }
 
-  const gsb = await gsbLookup(url.toString());
+  const gsb = await gsbLookup(url.toString(), signal);
   if (gsb.available && !gsb.error && gsb.matches?.length) {
     available++;
     if (!sources.includes("google-safe-browsing")) sources.push("google-safe-browsing");
@@ -308,14 +310,14 @@ async function testReputation(url: URL, host: string, ips: string[]): Promise<{ 
 }
 
 /** 4) كشف البرمجيات الخبيثة — URLhaus/GSB اختياري + مؤشرات هيكلية + CINS */
-async function testMalware(url: URL, host: string, structureHitsExecutable: boolean, ips: string[]): Promise<{ result: TestResult; meta: FeedMeta | null }> {
+async function testMalware(url: URL, host: string, structureHitsExecutable: boolean, ips: string[], signal?: AbortSignal): Promise<{ result: TestResult; meta: FeedMeta | null }> {
   const t0 = Date.now();
   const W = 10;
   const sources: string[] = [];
   const signals: string[] = [];
   let anySource = false;
 
-  const mal = await getMalwareHosts();
+  const mal = await withAbort(getMalwareHosts(), signal);
   if (mal.set && mal.meta) {
     anySource = true;
     sources.push("botvrij");
@@ -325,7 +327,7 @@ async function testMalware(url: URL, host: string, structureHitsExecutable: bool
   }
 
   // سمعة IP — استضافة على IP خبيث نشط
-  const cins = await getCinsBadIps();
+  const cins = await withAbort(getCinsBadIps(), signal);
   if (cins.set && cins.meta) {
     anySource = true;
     sources.push("cins-army");
@@ -335,14 +337,14 @@ async function testMalware(url: URL, host: string, structureHitsExecutable: bool
     }
   }
 
-  const uh = await urlhausLookup(url.toString());
+  const uh = await urlhausLookup(url.toString(), signal);
   if (uh.available && !uh.error && uh.flagged !== null) {
     anySource = true;
     sources.push("urlhaus");
     if (uh.flagged) signals.push("الرابط مدرج في URLhaus (abuse.ch) كموزع برمجيات خبيثة");
   }
 
-  const gsb = await gsbLookup(url.toString());
+  const gsb = await gsbLookup(url.toString(), signal);
   if (gsb.available && !gsb.error && gsb.matches) {
     anySource = true;
     sources.push("google-safe-browsing");
@@ -461,11 +463,11 @@ function testImpersonation(host: string, ageDays: number | null): TestResult {
 }
 
 /** 6) تحليل عمر النطاق — عبر RDAP الرسمي */
-async function testDomainAge(host: string): Promise<TestResult> {
+async function testDomainAge(host: string, signal?: AbortSignal): Promise<TestResult> {
   const t0 = Date.now();
   const W = 5;
   const reg = registrableDomain(host);
-  const { info, error } = await getDomainRdapInfo(reg);
+  const { info, error } = await getDomainRdapInfo(reg, signal);
 
   if (error || !info?.ageDays) {
     return {
@@ -513,42 +515,58 @@ interface CertInfo {
   error?: string;
 }
 
-function inspectCertificate(host: string): Promise<CertInfo> {
+function inspectCertificate(target: ApprovedTarget, signal?: AbortSignal): Promise<CertInfo> {
+  signal?.throwIfAborted();
   return new Promise((resolve) => {
+    const host = target.url.hostname.replace(/^\[|\]$/g, "");
     let settled = false;
+    let socket: tls.TLSSocket | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const done = (info: CertInfo) => {
       if (!settled) {
         settled = true;
-        try { socket.destroy(); } catch { /* ignore */ }
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", aborted);
+        socket?.destroy();
         resolve(info);
       }
     };
-    const socket = tls.connect(
-      { host, port: 443, servername: host, rejectUnauthorized: false, timeout: 7000 },
-      () => {
-        try {
-          const cert = socket.getPeerCertificate();
-          if (!cert || !cert.valid_to) return done({ ok: false, error: "لا شهادة" });
-          const daysLeft = Math.floor((new Date(cert.valid_to).getTime() - Date.now()) / 86_400_000);
-          done({
-            ok: true,
-            authorized: socket.authorized,
-            issuer: (cert.issuer as { O?: string })?.O ?? "غير معروف",
-            daysLeft,
-            subjectCN: (cert.subject as { CN?: string })?.CN,
-          });
-        } catch (e) {
-          done({ ok: false, error: e instanceof Error ? e.message : "خطأ شهادة" });
-        }
-      }
-    );
-    socket.on("error", (e: Error) => done({ ok: false, error: e.message }));
-    socket.on("timeout", () => done({ ok: false, error: "انتهت مهلة اتصال TLS" }));
+    const aborted = () => done({ ok: false, error: "توقف فحص الشهادة" });
+    signal?.addEventListener("abort", aborted, { once: true });
+    timer = setTimeout(() => done({ ok: false, error: "انتهت مهلة اتصال TLS" }), 7000);
+    try {
+      socket = tls.connect(
+        {
+          host, port: Number(target.url.port || 443), servername: isIP(host) ? undefined : host,
+          lookup: pinnedLookup(target), rejectUnauthorized: false,
+        },
+        () => {
+          try {
+            if (!socket || settled) return;
+            const cert = socket.getPeerCertificate();
+            if (!cert || !cert.valid_to) return done({ ok: false, error: "لا شهادة" });
+            const daysLeft = Math.floor((new Date(cert.valid_to).getTime() - Date.now()) / 86_400_000);
+            done({
+              ok: true,
+              authorized: socket.authorized,
+              issuer: (cert.issuer as { O?: string })?.O ?? "غير معروف",
+              daysLeft,
+              subjectCN: (cert.subject as { CN?: string })?.CN,
+            });
+          } catch (e) {
+            done({ ok: false, error: e instanceof Error ? e.message : "خطأ شهادة" });
+          }
+        },
+      );
+      socket.on("error", (e: Error) => done({ ok: false, error: e.message }));
+    } catch {
+      done({ ok: false, error: "تعذر بدء اتصال TLS" });
+    }
   });
 }
 
 /** 8) تحليل شهادة SSL — وجود HTTPS ليس دليلاً كافياً على الأمان */
-async function testSsl(url: URL, host: string): Promise<TestResult> {
+async function testSsl(url: URL, signal?: AbortSignal): Promise<TestResult> {
   const t0 = Date.now();
   const W = 5;
   if (url.protocol !== "https:") {
@@ -560,7 +578,7 @@ async function testSsl(url: URL, host: string): Promise<TestResult> {
     };
   }
   // v3.6.1 — قرار حارس الوجهة ملزم لحتى اتصال شهادة TLS: وجهة مرفوضة = صفر اتصال
-  const g = await guardOutboundUrl(url.toString());
+  const g = await guardOutboundUrl(url.toString(), { signal });
   if (!g.ok) {
     return {
       id: "ssl", label: "تحليل شهادة SSL", status: "skipped", weight: 0, maxWeight: W,
@@ -569,7 +587,7 @@ async function testSsl(url: URL, host: string): Promise<TestResult> {
       evidence: "قرار الحارس ملزم لكل اتصال وجهة بما فيه فحص الشهادة", recheckAfter: null,
     };
   }
-  const cert = await inspectCertificate(host.replace(/^\[|\]$/g, ""));
+  const cert = await inspectCertificate(g, signal);
   if (!cert.ok) {
     return {
       id: "ssl", label: "تحليل شهادة SSL", status: "skipped", weight: 0, maxWeight: W,
@@ -613,53 +631,26 @@ async function testSsl(url: URL, host: string): Promise<TestResult> {
 }
 
 /** 7) فحص سلسلة إعادة التوجيه — بأمان كامل وبدون تحميل أي محتوى */
-async function testRedirects(startUrl: string): Promise<TestResult> {
+async function testRedirects(startUrl: string, signal?: AbortSignal): Promise<TestResult> {
   const t0 = Date.now();
   const W = 5;
-  const chain: string[] = [];
-  let current = startUrl;
-
+  let chain: string[];
   try {
-    for (let hop = 0; hop < MAX_REDIRECTS; hop++) {
-      const g = await guardOutboundUrl(current);
-      if (!g.ok) {
-        return {
-          id: "redirects", label: "فحص إعادة التوجيه", status: "error", weight: 0, maxWeight: W,
-          detail: `أوقف الفحص حمايةً عند القفزة ${hop + 1}: ${g.error}`,
-          sources: ["حارس SSRF"], durationMs: Date.now() - t0,
-          evidence: "تتبع ترويسات HTTP فعلي مع حارس SSRF لكل قفزة", recheckAfter: null,
-        };
-      }
-      chain.push(current);
-
-      const res = await fetch(current, {
-        method: "GET",
-        redirect: "manual",
-        signal: AbortSignal.timeout(6000),
-        headers: { "User-Agent": "DeraakScanner/1.2 (+safety-check)" },
-      });
-      // لا نقرأ الجسم إطلاقاً — أغلق الاتصال فوراً بعد الترويسات
-      try { res.body?.cancel(); } catch { /* ignore */ }
-
-      const loc = res.headers.get("location");
-      if (!loc || res.status < 300 || res.status >= 400) {
-        break; // لا مزيد من التحويلات
-      }
-      const next = new URL(loc, current).toString();
-      if (next === current) break;
-      current = next;
-    }
+    const response = await guardedGet(startUrl, {
+      signal, timeoutMs: 10_000, maxRedirects: MAX_REDIRECTS, headersOnly: true,
+      userAgent: "DeraakScanner/1.4 (+safety-check)",
+    });
+    if (response.status < 200 || response.status >= 300) throw new Error("HTTP " + response.status);
+    chain = response.chain;
   } catch (e) {
+    signal?.throwIfAborted();
     const msg = e instanceof Error ? e.message : "خطأ";
-    if (chain.length <= 1) {
-      return {
-        id: "redirects", label: "فحص إعادة التوجيه", status: "skipped", weight: 0, maxWeight: W,
-        detail: `تعذر تتبع التحويلات (${msg}) — قد يكون الموقع معطلاً أو يحجب طلبات الفحص الآلي`,
-        sources: ["حارس SSRF"], durationMs: Date.now() - t0,
-        evidence: "تتبع ترويسات HTTP فعلي", recheckAfter: null,
-      };
-    }
-    // انقطع بعد قفزات ناجحة — نحكم على ما جُمع
+    return {
+      id: "redirects", label: "فحص إعادة التوجيه", status: "skipped", weight: 0, maxWeight: W,
+      detail: "تعذر إكمال تتبع التحويلات (" + msg.slice(0, 100) + ") — لا نتيجة أمان لسلسلة غير مكتملة",
+      sources: ["حارس SSRF"], durationMs: Date.now() - t0,
+      evidence: "كل قفزة تُفحص ويُثبّت عنوان اتصالها؛ الفشل لا يُحسب دليلاً على الأمان", recheckAfter: null,
+    };
   }
 
   if (chain.length <= 1) {
@@ -757,14 +748,14 @@ async function testLocalReports(url: URL, host: string): Promise<{ result: TestR
 }
 
 /** 10) قواعد التهديدات الحية — AlienVault OTX (مجاني بدون مفتاح، من محرك المستخدم) + URLhaus بمفتاح اختياري */
-async function testThreatIntel(url: URL, bareHost: string): Promise<TestResult> {
+async function testThreatIntel(url: URL, bareHost: string, signal?: AbortSignal): Promise<TestResult> {
   const t0 = Date.now();
   const W = 10;
   const fullUrl = url.toString();
 
   const [otx, uh] = await Promise.all([
-    otxLookup(fullUrl, bareHost),
-    urlhausLookup(fullUrl),
+    otxLookup(fullUrl, bareHost, signal),
+    urlhausLookup(fullUrl, signal),
   ]);
 
   const sources: string[] = [];
@@ -837,45 +828,33 @@ const PHISH_KEYWORDS: string[] = [
 
 const MAX_PAGE_BYTES = 512 * 1024; // نقرأ 512KB فقط من أي صفحة
 
-async function testContentScan(startUrl: string, bareHost: string): Promise<TestResult> {
+async function testContentScan(startUrl: string, bareHost: string, signal?: AbortSignal): Promise<TestResult> {
   const t0 = Date.now();
   const W = 10;
-
-  // حارس SSRF أولاً — الجلب الصادر يمر من الحارس مثل كل اتصالات المحرك
-  const g = await guardOutboundUrl(startUrl);
-  if (!g.ok) {
-    return {
-      id: "content_scan", label: "تحليل محتوى الصفحة", status: "skipped", weight: 0, maxWeight: W,
-      detail: `حارس الأمان منع جلب المحتوى (${g.error}) — لا يمكن تحليل ما لا يُسمح بجلبه، ولن نفترض خطره`,
-      sources: ["حارس SSRF"], durationMs: Date.now() - t0,
-      evidence: "حماية الشبكة الداخلية لها الأولوية", recheckAfter: null,
-    };
-  }
 
   let html: string;
   let finalHost: string;
   try {
-    const res = await fetch(startUrl, {
-      method: "GET",
-      redirect: "follow",
-      signal: AbortSignal.timeout(10_000),
-      headers: { "User-Agent": "DeraakScanner/1.3 (+content-analysis)" },
+    const res = await guardedGet(startUrl, {
+      signal, timeoutMs: 10_000, maxBytes: MAX_PAGE_BYTES, maxRedirects: MAX_REDIRECTS,
+      bodyTypes: ["text/html", "application/xhtml+xml"],
+      userAgent: "DeraakScanner/1.4 (+content-analysis)",
     });
-    const ctype = res.headers.get("content-type") ?? "";
+    if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
+    const ctype = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     finalHost = new URL(res.url).hostname.replace(/^www\./, "");
-    if (!ctype.includes("text/html") && !ctype.includes("application/xhtml")) {
+    if (ctype !== "text/html" && ctype !== "application/xhtml+xml") {
       // ملف تنزيل/صورة/JSON — لا محتوى تصيّد نصياً لتحليله
-      try { res.body?.cancel(); } catch { /* ignore */ }
       return {
-        id: "content_scan", label: "تحليل محتوى الصفحة", status: "pass", weight: 0, maxWeight: W,
+        id: "content_scan", label: "تحليل محتوى الصفحة", status: "skipped", weight: 0, maxWeight: W,
         detail: `المحتوى من نوع ${ctype.split(";")[0] || "غير معروف"} وليس صفحة HTML قابلة للتحليل الاستدلالي`,
         sources: ["جلب فعلي"], durationMs: Date.now() - t0,
         evidence: "فحص ترويسة Content-Type فعلي", recheckAfter: null,
       };
     }
-    const buf = await res.arrayBuffer();
-    html = new TextDecoder("utf-8", { fatal: false }).decode(buf.slice(0, MAX_PAGE_BYTES));
+    html = new TextDecoder("utf-8", { fatal: false }).decode(res.body);
   } catch (e) {
+    signal?.throwIfAborted();
     // إصلاح جوهري لمنطق المستخدم الأصلي: فشل جلب الصفحة (+20 عنده) لا يعني خطورة —
     // المواقع التي تحجب الروبوتات أو بطيئة الإقلاع ليست خبيثة بالضرورة، فالحالة «تعذر» لا تُحسب ضد الرابط
     const msg = e instanceof Error ? e.message : "خطأ";
@@ -1082,7 +1061,9 @@ function deriveBadge(coverage: ScanReport["coverage"], score: number, bareHost: 
   return { badge: null };
 }
 
-export async function runAdvancedScan(rawInput: string): Promise<ScanReport> {
+export async function runAdvancedScan(rawInput: string, options: { signal?: AbortSignal } = {}): Promise<ScanReport> {
+  const signal = options.signal;
+  signal?.throwIfAborted();
   const started = Date.now();
   const raw = rawInput.trim();
   const withScheme = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
@@ -1094,7 +1075,8 @@ export async function runAdvancedScan(rawInput: string): Promise<ScanReport> {
     // v3.6.1 — إصابة الكاش لا تعيد نتيجة مجتمع قديمة: بلاغات درعك تُقاس لحظياً،
     // والدرجة والحكم والتغطية يُعاد حسابهم إن تغيّرت حالة البلاغات (تأكيد/رفض جديد).
     const url = new URL(withScheme);
-    const local = await testLocalReports(url, host);
+    const local = await withAbort(testLocalReports(url, host), signal);
+    signal?.throwIfAborted();
     const tests = cached.report.tests.map((t) => (t.id === "local_reports" ? local.result : t));
     const totalScore = tests.reduce((acc, t) => acc + t.weight, 0);
     const { tier, verdict, floored } = buildVerdictAndTier(Math.min(100, Math.round(totalScore)), tests, local.exactReports, cached.guardOk);
@@ -1134,22 +1116,23 @@ export async function runAdvancedScan(rawInput: string): Promise<ScanReport> {
   const structureExecHit = EXECUTABLE_EXT.test(url.pathname);
 
   // الحارس أولاً: هل يمكن الاتصال بهذا المضيف بأمان؟ ثم عناوينه للفحص
-  const guard = await guardOutboundUrl(withScheme);
-  // v3.6.1 — قرار الحارس ملزم حصراً: الرفض = صفر اتصال واستعلام بوجهة الهدف
-  // (حتى DNS) — مصادر السمعة تعمل بأسماء وجهتها الخاصة لا باتصال الوجهة المرفوضة.
+  const guard = await guardOutboundUrl(withScheme, { signal });
+  // Every later destination connection validates and pins its own current DNS
+  // answers. Reputation feeds connect only to their fixed provider endpoints.
   const ips: string[] = guard.ok ? (guard.ips ?? []) : [];
 
-  const [phish, rep, mal, age, ssl, redirects, local, intel, content] = await Promise.all([
-    testPhishing(url, host),
-    testReputation(url, host, ips),
-    testMalware(url, host, structureExecHit, ips),
-    testDomainAge(host),
-    testSsl(url, host),
-    testRedirects(withScheme),
+  const [phish, rep, mal, age, ssl, redirects, local, intel, content] = await withAbort(Promise.all([
+    testPhishing(url, host, signal),
+    testReputation(url, host, ips, signal),
+    testMalware(url, host, structureExecHit, ips, signal),
+    testDomainAge(host, signal),
+    testSsl(url, signal),
+    testRedirects(withScheme, signal),
     testLocalReports(url, host),
-    testThreatIntel(url, bareHost),
-    testContentScan(withScheme, bareHost),
-  ]);
+    testThreatIntel(url, bareHost, signal),
+    testContentScan(withScheme, bareHost, signal),
+  ]), signal);
+  signal?.throwIfAborted();
 
   const impersonation = testImpersonation(host, age.ageDays ?? null);
   const tests = [structure, phish.result, rep.result, mal.result, impersonation, age, redirects, ssl, local.result, intel, content];
@@ -1176,7 +1159,7 @@ export async function runAdvancedScan(rawInput: string): Promise<ScanReport> {
   for (const m of rep.sourceMetas) sourceMap.set(m.id, m);
   if (phish.meta) sourceMap.set("phishing-army", phish.meta);
   if (mal.meta) sourceMap.set("botvrij", mal.meta);
-  const cinsMeta = await getCinsBadIps();
+  const cinsMeta = await withAbort(getCinsBadIps(), signal);
   if (cinsMeta.meta) sourceMap.set("cins-army", cinsMeta.meta);
   if (intel.status !== "error" && intel.status !== "skipped") {
     sourceMap.set("otx-live", {
@@ -1207,6 +1190,7 @@ export async function runAdvancedScan(rawInput: string): Promise<ScanReport> {
     dimensions: buildDimensions(tests),
   };
 
+  signal?.throwIfAborted();
   cachePut(withScheme, report, guard.ok, local.exactReports);
   return report;
 }

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { privateJson } from "@/lib/blackmail/private-response";
 import { db } from "@/lib/db";
 import { checkVaultRate } from "@/lib/blackmail/rate-limit";
 import { lookupHashes, vaultKeyFrom } from "@/lib/blackmail/crypto";
@@ -16,12 +16,12 @@ const GENERIC = { error: "الدليل غير موجود أو المفتاح ل�
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const ip = getIP(request);
   if (!(await checkVaultRate(ip)).allowed) {
-    return NextResponse.json({ error: "طلبات كثيرة — انتظر قليلاً" }, { status: 429 });
+    return privateJson({ error: "طلبات كثيرة — انتظر قليلاً" }, { status: 429 });
   }
   const { id } = await params;
   try {
     const key = vaultKeyFrom(request);
-    if (!key) return NextResponse.json({ error: "مفتاح الخزانة مفقود" }, { status: 401 });
+    if (!key) return privateJson({ error: "مفتاح الخزانة مفقود" }, { status: 401 });
 
     const item = await db.evidenceFile.findFirst({
       where: { id, vaultKeyHash: { in: lookupHashes(key) } },
@@ -30,7 +30,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         sha256: true, metaJson: true, encVersion: true, uploadedAt: true, note: true,
       },
     });
-    if (!item) return NextResponse.json(GENERIC, { status: 404 });
+    if (!item) return privateJson(GENERIC, { status: 404 });
 
     const [custody, timeline] = await Promise.all([
       db.evidenceCustodyEvent.findMany({
@@ -45,7 +45,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       }),
     ]);
 
-    return NextResponse.json(
+    return privateJson(
       {
         evidence: {
           ...item,
@@ -75,13 +75,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         })),
         localOcr: {
           available: false,
-          note: "OCR المحلي غير متوفر في بيئة النشر الحالية — قراءة الصور بصرية عبر مسار محلل الابتزاز بموافقة صريحة حصراً",
+          note: "قراءة النص داخل الصور آلياً غير متاحة حالياً. تُعرض هنا البصمة والبيانات الوصفية وسلسلة العهدة فقط.",
         },
       },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (e) {
-    console.error("evidence/forensics:", e);
-    return NextResponse.json({ error: "تعذر جلب الملف الجنائي" }, { status: 500 });
+    console.error("evidence/forensics:", e instanceof Error ? e.name : "unknown");
+    return privateJson({ error: "تعذر جلب الملف الجنائي" }, { status: 500 });
   }
 }

@@ -53,28 +53,32 @@ export function OwnerSessions({ currentSessionId, onChanged }: { currentSessionI
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/owner/sessions", { cache: "no-store" });
+      const res = await fetch("/api/owner/sessions", { cache: "no-store", signal });
+      if (signal?.aborted) return;
       if (!res.ok) {
         setError(res.status === 401 ? "الجلسة غير صالحة — أعد الدخول عبر البوابة" : "تعذر جلب الجلسات");
         setSessions(null);
         return;
       }
       const data = (await res.json()) as { sessions?: OwnerSessionRow[]; currentSessionId?: string };
+      if (signal?.aborted) return;
       setSessions(data.sessions ?? []);
       if (data.currentSessionId) setCurrent(data.currentSessionId);
     } catch {
-      setError("تعذر الاتصال بالخادم — أعد المحاولة");
+      if (!signal?.aborted) setError("تعذر الاتصال بالخادم — أعد المحاولة");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    const timer = setTimeout(() => { void load(controller.signal); }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [load]);
 
   async function revoke(payload: Record<string, unknown>, busyKey: string) {

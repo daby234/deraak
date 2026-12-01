@@ -26,10 +26,12 @@ import { BlackmailAdminPanel } from "@/components/blackmail/blackmail-admin";
 import { SecurityAdminView } from "@/components/admin/security-admin";
 import { OwnerOverview } from "@/components/owner/owner-overview";
 import { OwnerSessions } from "@/components/owner/owner-sessions";
+import { OwnerMfa } from "@/components/owner/owner-mfa";
 import { OwnerAudit } from "@/components/owner/owner-audit";
 import { TeamAdmin } from "@/components/owner/team-admin";
 import { OwnerAiMonitor } from "@/components/owner/owner-ai-monitor";
 import { CyberShieldLogo } from "@/components/shield-logo";
+import { APP_VERSION } from "@/lib/version";
 
 /**
  * لوحة المالك — v3.4.1 (نمط بوابة الجهة: page.tsx خادمي + portal.tsx عميل).
@@ -117,6 +119,10 @@ function OwnerDashboard({ label }: { label: string }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordCode, setPasswordCode] = useState("");
+  const [mfaEnabled, setMfaEnabled] = useState<boolean | null>(null);
+  const [mfaBackupPending, setMfaBackupPending] = useState(false);
+  const [mfaBusy, setMfaBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState<string | null>(null);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwBusy, setPwBusy] = useState(false);
@@ -126,25 +132,29 @@ function OwnerDashboard({ label }: { label: string }) {
     try {
       await fetch("/api/owner/logout", { method: "POST" });
     } finally {
-      window.location.assign("/");
+      window.location.assign(new URL("/", window.location.origin).href);
     }
   }
 
   async function changePassword(e: FormEvent) {
     e.preventDefault();
-    if (pwBusy) return;
+    if (pwBusy || mfaBusy || mfaBackupPending) return;
     setPwError(null);
     setPwMsg(null);
     if (newPassword !== confirmPassword) {
       setPwError("التأكيد غير مطابق للكلمة الجديدة");
       return;
     }
+    if (mfaEnabled === null) { setPwError("انتظر اكتمال قراءة حالة التحقق بخطوتين"); return; }
+    if (mfaEnabled && !passwordCode.trim()) { setPwError("أدخل رمز التطبيق أو رمزًا احتياطيًا لتأكيد تغيير كلمة المرور"); return; }
     setPwBusy(true);
     try {
       const res = await fetch("/api/owner/password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: JSON.stringify({ currentPassword, newPassword, code: mfaEnabled ? passwordCode.trim() : undefined }),
+        signal: AbortSignal.timeout(20_000),
+        cache: "no-store",
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; message?: string; error?: string } | null;
       if (res.ok && data?.ok) {
@@ -152,6 +162,7 @@ function OwnerDashboard({ label }: { label: string }) {
         setCurrentPassword("");
         setNewPassword("");
         setConfirmPassword("");
+        setPasswordCode("");
         return;
       }
       setPwError(data?.error ?? "تعذر تغيير كلمة المرور");
@@ -174,13 +185,13 @@ function OwnerDashboard({ label }: { label: string }) {
                 </span>
                 <div>
                   <p className="gold-text text-base font-black leading-none">لوحة المالك</p>
-                  <p className="mt-1 text-[10px] font-bold text-primary/60">{label} — v3.4.4</p>
+                  <p className="mt-1 text-[10px] font-bold text-primary/60">{label} — {APP_VERSION}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => void logout()}
-                disabled={busy}
+                disabled={busy || mfaBusy || mfaBackupPending}
                 className="flex h-10 items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-3 text-xs font-extrabold text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
               >
                 <LogOut className="size-4" aria-hidden />
@@ -201,6 +212,7 @@ function OwnerDashboard({ label }: { label: string }) {
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    disabled={mfaBusy || mfaBackupPending}
                     onClick={() => setSection(s.key)}
                     className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
                       active
@@ -229,6 +241,7 @@ function OwnerDashboard({ label }: { label: string }) {
                       type="button"
                       role="tab"
                       aria-selected={active}
+                      disabled={mfaBusy || mfaBackupPending}
                       onClick={() => setSection(s.key)}
                       className={`flex h-11 w-full items-center gap-2.5 rounded-2xl border px-4 text-sm font-extrabold transition-colors ${
                         active
@@ -290,6 +303,9 @@ function OwnerDashboard({ label }: { label: string }) {
               )}
               {section === "settings" && (
                 <>
+                  <SectionShell title="التحقق بخطوتين للمالك" subtitle="تطبيق مصادقة ورموز احتياطية — التفعيل باختيارك بعد تأكيد الإعداد">
+                    <OwnerMfa onStatusChange={setMfaEnabled} onPendingBackupChange={setMfaBackupPending} onBusyChange={setMfaBusy} />
+                  </SectionShell>
                   <SectionShell title="تغيير كلمة المرور" subtitle="12 محرفاً على الأقل وفئتان — عند النجاح تُبطَل كل الجلسات (حتى هذه) ويعود الدخول عبر البوابة">
                     <form onSubmit={changePassword} dir="rtl" className="space-y-3">
                       <div className="grid gap-2.5 sm:grid-cols-3">
@@ -324,6 +340,12 @@ function OwnerDashboard({ label }: { label: string }) {
                           className="h-11 rounded-xl border border-primary/30 bg-black/40 px-3 font-mono text-xs text-foreground placeholder:text-muted-foreground/50 focus:border-primary/60 focus:outline-none"
                         />
                       </div>
+                      {mfaEnabled && <label className="block space-y-1 text-xs font-bold">
+                        <span>رمز التطبيق أو رمز احتياطي لتأكيد تغيير كلمة المرور</span>
+                        <input value={passwordCode} onChange={event => setPasswordCode(event.target.value)}
+                          dir="ltr" maxLength={12} autoComplete="one-time-code" aria-label="رمز تحقق تغيير كلمة مرور المالك"
+                          className="h-11 w-full rounded-xl border border-primary/30 bg-black/40 px-3 font-mono text-sm text-foreground focus:border-primary/60 focus:outline-none" />
+                      </label>}
                       {pwError && (
                         <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-300">
                           {pwError}
@@ -337,7 +359,7 @@ function OwnerDashboard({ label }: { label: string }) {
                       )}
                       <button
                         type="submit"
-                        disabled={pwBusy || !currentPassword || !newPassword}
+                        disabled={pwBusy || mfaBusy || mfaBackupPending || mfaEnabled === null || !currentPassword || !newPassword || (mfaEnabled && !passwordCode.trim())}
                         className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/60 bg-primary/15 font-extrabold text-primary transition-colors hover:bg-primary/25 disabled:opacity-50 sm:w-48"
                       >
                         {pwBusy && <Loader2 className="size-4 animate-spin" aria-hidden />}
@@ -351,7 +373,7 @@ function OwnerDashboard({ label }: { label: string }) {
                   </SectionShell>
                   <SectionShell title="ملاحظات أمنية" subtitle="حالة القناة الحالية">
                     <ul className="space-y-2 text-xs font-bold leading-relaxed text-muted-foreground" dir="rtl">
-                      <li>• الدخول حصراً عبر الإيماءة الخفية (خمس نقرات على الشعار) ثم كلمة المرور — لا صفحة إعداد عامة ولا كلمة افتراضية.</li>
+                      <li>• الدخول عبر بوابة المالك بكلمة المرور، ويتطلب رمز التحقق الإضافي بعد تفعيله.</li>
                       <li>• الجلسة: 12 ساعة مطلقة + مهلة خمول 4 ساعات — تُبطل صراحة عند الخمول وتُوثق في سجل التدقيق.</li>
                       <li>• العدادات المشتركة fail-closed: تعطل خلفية المعدل يحجب البوابة آمناً بدل منح محاولات غير محسوبة.</li>
                       <li>• لا صلاحيات الجهة الأمنية لهذه القناة — فصل صلاحيات صريح وموثق.</li>

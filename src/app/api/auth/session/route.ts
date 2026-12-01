@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { currentUser, revokeSessionByToken } from "@/lib/auth/session";
+import { currentUser, revokeSessionByToken, sameOriginOk, csrfFail } from "@/lib/auth/session";
 import { publicUser } from "@/lib/auth/identity";
 import { createHash } from "node:crypto";
 
@@ -18,16 +18,15 @@ export async function GET(req: NextRequest) {
   if (!current) {
     return NextResponse.json({ error: "لا جلسة نشطة" }, { status: 401 });
   }
-  return NextResponse.json({ user: publicUser(current.user) });
+  return NextResponse.json({ user: publicUser(current.user) }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!sameOriginOk(req)) return csrfFail();
   const legacy = req.headers.get("x-session-token") ?? "";
   if (legacy) {
     const legacyHash = createHash("sha256").update(legacy).digest("hex");
-    await db.userSession
-      .updateMany({ where: { tokenHash: legacyHash, revokedAt: null }, data: { revokedAt: new Date() } })
-      .catch(() => undefined);
+    await db.userSession.updateMany({ where: { tokenHash: legacyHash, revokedAt: null }, data: { revokedAt: new Date() } });
   }
   const token = req.cookies.get("deraak_session")?.value ?? "";
   if (token) await revokeSessionByToken(token);

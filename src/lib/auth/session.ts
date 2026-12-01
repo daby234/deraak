@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { User } from "@prisma/client";
 import { db } from "@/lib/db";
 import { configuredPublicOrigins } from "@/lib/auth/deploy-config";
+import { mfaRequirement } from "@/lib/auth/mfa-policy";
 
 /**
  * جلسات الدخول — كوكي HttpOnly SameSite=Lax حصراً. لا رموز مصادقة في localStorage.
@@ -72,6 +73,8 @@ export async function currentUser(req: NextRequest): Promise<CurrentSession | nu
   if (session.revokedAt) return null;
   if (!session.expiresAt || session.expiresAt.getTime() < Date.now()) return null;
   if (session.user.status === "banned") return null;
+  // A pre-enrollment/legacy password-only session cannot bypass an enabled factor.
+  if (mfaRequirement(session.user) && !session.mfaVerifiedAt) return null;
   db.userSession
     .update({ where: { id: session.id }, data: { lastSeenAt: new Date() } })
     .catch(() => undefined);
@@ -93,15 +96,13 @@ export function clearSessionCookie(res: NextResponse): NextResponse {
 /** إبطال جلسة واحدة (الخروج / تدوير الدخول) */
 export async function revokeSessionByToken(token: string): Promise<void> {
   await db.userSession
-    .updateMany({ where: { tokenHash: hashSessionToken(token), revokedAt: null }, data: { revokedAt: new Date() } })
-    .catch(() => undefined);
+    .updateMany({ where: { tokenHash: hashSessionToken(token), revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
 /** إبطال كل جلسات المستخدم — عند الحظر أو تغيير كلمة المرور أو تفعيل/إيقاف MFA */
 export async function revokeAllUserSessions(userId: string): Promise<void> {
   await db.userSession
-    .updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } })
-    .catch(() => undefined);
+    .updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
 /** إبطال كل جلسات المستخدم ما عدا الجلسة الحالية — عند إيقاف MFA مثلاً:
@@ -109,8 +110,7 @@ export async function revokeAllUserSessions(userId: string): Promise<void> {
  *  وكل الجلسات الأخرى القديمة تموت فوراً. */
 export async function revokeOtherUserSessions(userId: string, keepSessionId: string): Promise<void> {
   await db.userSession
-    .updateMany({ where: { userId, id: { not: keepSessionId }, revokedAt: null }, data: { revokedAt: new Date() } })
-    .catch(() => undefined);
+    .updateMany({ where: { userId, id: { not: keepSessionId }, revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
 /**

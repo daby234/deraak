@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 import { spawnSync } from 'node:child_process';
+import { runPrivateDataStartup } from './private-data-startup.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const keys = ['BLACKMAIL_SALT', 'IDENTIFIER_HASH_SECRET', 'DELETION_PIN_SECRET',
@@ -52,22 +53,27 @@ export function persistentConfig(env, expectedMount = '/data') {
   return { created, config, secretsPath };
 }
 
-async function main() {
-  if (!existsSync(join(root,'.next','standalone','server.js'))) throw new Error('Standalone build is missing.');
-  const { created, config, secretsPath } = persistentConfig(process.env);
-  Object.assign(process.env, config, { NODE_ENV: 'production', HOSTNAME: '0.0.0.0', DEPLOY_ENV_FILE: secretsPath });
+export async function startRailway({
+  env = process.env, projectRoot = root, expectedMount = '/data', migrate = spawnSync,
+  maintain = runPrivateDataStartup, startServer = () => import('./start-server.mjs'),
+} = {}) {
+  if (!existsSync(join(projectRoot,'.next','standalone','server.js'))) throw new Error('Standalone build is missing.');
+  const { created, config, secretsPath } = persistentConfig(env, expectedMount);
+  Object.assign(env, config, { NODE_ENV: 'production', HOSTNAME: '0.0.0.0', DEPLOY_ENV_FILE: secretsPath });
   // The only domain allowed automatically is the one assigned by Railway.
-  if (!process.env.APP_PUBLIC_ORIGIN && process.env.RAILWAY_PUBLIC_DOMAIN) {
-    const domain = process.env.RAILWAY_PUBLIC_DOMAIN;
+  if (!env.APP_PUBLIC_ORIGIN && env.RAILWAY_PUBLIC_DOMAIN) {
+    const domain = env.RAILWAY_PUBLIC_DOMAIN;
     if (!/^[a-z0-9.-]+$/i.test(domain)) throw new Error('Invalid Railway public domain.');
-    process.env.APP_PUBLIC_ORIGIN = `https://${domain}`;
+    env.APP_PUBLIC_ORIGIN = `https://${domain}`;
   }
-  if (process.env.RATE_LIMIT_BACKEND !== 'db') throw new Error('Shared DB rate limiter is required.');
+  if (env.RATE_LIMIT_BACKEND !== 'db') throw new Error('Shared DB rate limiter is required.');
   console.log(created ? '[deraak] Created private persistent keys for new database.' : '[deraak] Preserving original persistent keys.');
-  const migrate = spawnSync(process.execPath, [join(root,'node_modules','prisma','build','index.js'),'migrate','deploy'], { cwd:root, env:process.env, stdio:'inherit' });
-  if (migrate.error || migrate.status !== 0) throw new Error('Database migration failed; server will not start.');
-  await import('./start-server.mjs');
+  const migration = migrate(process.execPath, [join(projectRoot,'node_modules','prisma','build','index.js'),'migrate','deploy'], { cwd:projectRoot, env, stdio:'inherit' });
+  if (migration.error || migration.status !== 0) throw new Error('Database migration failed; server will not start.');
+  // No application/database background work starts until maintenance completes.
+  await maintain({ env, expectedMount });
+  await startServer();
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try { await main(); } catch (err) { console.error(`[deraak] ${err.message}`); process.exitCode=1; }
+  try { await startRailway(); } catch (err) { console.error(`[deraak] ${err.message}`); process.exitCode=1; }
 }

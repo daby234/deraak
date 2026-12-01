@@ -47,7 +47,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   // جلب الدور من الخادم عند الإقلاع وعند كل عودة تركيز/تغيّر جلستي
   useEffect(() => {
     void refreshSupervisorAccess();
-    return subscribeUnlock(() => setAccess(getSupervisorAccess()));
+    const unsubscribe = subscribeUnlock(() => setAccess(getSupervisorAccess()));
+    const refresh = () => { void refreshSupervisorAccess(); };
+    window.addEventListener("focus", refresh);
+    return () => { unsubscribe(); window.removeEventListener("focus", refresh); };
   }, []);
 
   /**
@@ -139,8 +142,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const t = setTimeout(() => {
       const initial = gateView(viewFromHash(window.location.hash));
+      setActiveView(initial);
       if (initial !== "dashboard") {
-        setActiveView(initial);
         scheduleScroll(initial, "auto");
       }
     }, 0);
