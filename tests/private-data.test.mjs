@@ -102,6 +102,76 @@ test("one submission capability returns identical secret receipt under concurren
   finally { process.env.EVIDENCE_ENCRYPTION_KEY = originalKey; }
 });
 
+test("concurrent receipt retries wait for one writer while expired-secret cleanup stays atomic", { timeout: 20_000 }, async (t) => {
+  const expiredKey = randomBytes(32).toString("hex");
+  const expiredPayload = randomBytes(32).toString("hex");
+  await db.submissionReceipt.create({ data: {
+    keyHash: expiredKey, payloadHash: expiredPayload, kind: "report", reference: "AB-EXPIRED",
+    expiresAt: new Date(0), receiptJson: JSON.stringify({ accessCode: "SYNTHETIC-EXPIRED-SECRET" }),
+  } });
+  assert.ok((await raw.submissionReceipt.findUnique({ where: { keyHash: expiredKey } })).receiptJson.startsWith(FIELD_PREFIX));
+
+  const deferred = () => {
+    let resolve, reject;
+    const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+  };
+  const writerEntered = deferred();
+  const retriesEntered = deferred();
+  const releaseWriter = deferred();
+  // Observe transaction entry without substituting any database operation. Both
+  // retries must pass their read-only recovery checks while the winner holds
+  // SQLite's writer lock; only then may its callback finish and commit.
+  let transactions = 0;
+  const observedDb = new Proxy(db, {
+    get(target, property, receiver) {
+      if (property === "$transaction") return (...args) => {
+        const pending = target.$transaction(...args);
+        if (++transactions === 3) retriesEntered.resolve();
+        return pending;
+      };
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const { saveSubmission: concurrentSave } = createTsLoader(root, { "@/lib/db": { db: observedDb } })("src/lib/blackmail/submissions.ts");
+  const identity = submissionIdentity("report", { description: "controlled concurrency fixture" }, null, randomBytes(32).toString("hex"));
+  let creates = 0;
+  const create = async tx => {
+    creates++;
+    const row = await tx.blackmailReport.create({ data: report("AB-LATCH1") });
+    writerEntered.resolve();
+    await releaseWriter.promise;
+    return { reference: row.reference, accessCode: "SYNTHETIC-LATCH-CODE", deletionPin: "SYNTHETIC-LATCH-PIN", createdAt: row.createdAt };
+  };
+  const cancel = () => {
+    releaseWriter.resolve();
+    writerEntered.reject(t.signal.reason);
+    retriesEntered.reject(t.signal.reason);
+  };
+  t.signal.addEventListener("abort", cancel, { once: true });
+  t.after(() => { releaseWriter.resolve(); t.signal.removeEventListener("abort", cancel); });
+  const first = concurrentSave(identity, create);
+  void first.catch(writerEntered.reject);
+  await writerEntered.promise;
+  const all = Promise.all([first, concurrentSave(identity, create), concurrentSave(identity, create)]);
+  void all.catch(retriesEntered.reject);
+  try { await retriesEntered.promise; }
+  finally { releaseWriter.resolve(); }
+  const results = await all;
+  assert.equal(transactions, 3);
+  assert.equal(creates, 1);
+  assert.equal(await raw.blackmailReport.count({ where: { reference: "AB-LATCH1" } }), 1);
+  const expected = JSON.parse(JSON.stringify(results[0]));
+  assert.equal(expected.accessCode, "SYNTHETIC-LATCH-CODE");
+  assert.equal(expected.deletionPin, "SYNTHETIC-LATCH-PIN");
+  for (const result of results) assert.deepEqual(JSON.parse(JSON.stringify(result)), expected);
+  const expired = await raw.submissionReceipt.findUnique({ where: { keyHash: expiredKey } });
+  assert.equal(expired.receiptJson, null);
+  assert.equal(expired.payloadHash, expiredPayload);
+  assert.equal(expired.expiresAt.getTime(), 0);
+  assert.equal(expired.reference, "AB-EXPIRED", "The expired capability's tombstone must remain");
+});
+
 test("failed dependent creation rolls back both report and receipt", async () => {
   const identity = submissionIdentity("report", { description: "rollback" }, null, randomBytes(32).toString("hex"));
   await assert.rejects(saveSubmission(identity, async tx => {

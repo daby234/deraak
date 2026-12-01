@@ -74,12 +74,6 @@ export async function saveSubmission(
 ): Promise<SubmissionResult> {
   const existing = await recoverSubmission(identity);
   if (existing) return existing;
-  // Remove expired encrypted secrets; retain the random-key tombstone so an old
-  // retry cannot silently create a second report after the recovery window.
-  await db.submissionReceipt.updateMany({
-    where: { expiresAt: { lte: new Date() }, receiptJson: { not: null } },
-    data: { receiptJson: null },
-  });
   try {
     return await db.$transaction(async (tx) => {
       // This unique insert is also the first write in SQLite: concurrent creates
@@ -88,6 +82,13 @@ export async function saveSubmission(
         keyHash: identity.keyHash, payloadHash: identity.payloadHash, kind: identity.kind,
         expiresAt: new Date(Date.now() + RECEIPT_TTL_MS),
       } });
+      // Clean expired secrets while this transaction owns the write lock.
+      // A separate write on another pooled connection can otherwise block the
+      // winning transaction during concurrent retries. Retain the tombstone.
+      await tx.submissionReceipt.updateMany({
+        where: { expiresAt: { lte: new Date() }, receiptJson: { not: null } },
+        data: { receiptJson: null },
+      });
       const result = await create(tx as unknown as Prisma.TransactionClient);
       if (identity.recoverable && !result.duplicate) {
         await tx.submissionReceipt.update({ where: { keyHash: identity.keyHash }, data: {
