@@ -1,130 +1,110 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
-
-/**
- * رموز التحقق قصيرة العمر — توثيق ملكية الهاتف واستعادة كلمة المرور.
- * الضمانات:
- * - 6 أرقام CSPRNG (randomInt بلا modulo-bias)، تُخزَّن مجزّأة (sha256 بسر خادم) فقط.
- * - عمر 10 دقائق، حد 5 محاولات لكل رمز، استهلاك بنجاح واحد، وكل رمز جديد يُلغي السابق.
- * - التسليم عبر موفر SMS/بريد قابل للتهيئة: افتراضياً «console» — يطبع الخادم الرمز
- *   في سجل الخادم فقط (وضع عرض/تشغيل). لا يُعاد الرمز في استجابة HTTP أبداً.
- * - لا تعداد: رسالة الفشل موحدة مهما كان السبب.
- */
+type AuthTransaction = Omit<typeof db, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends" | "$use">;
 
 const CODE_TTL_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 5;
-
 let codeSecret: Buffer | null = null;
+
 async function secret(): Promise<Buffer> {
   if (codeSecret) return codeSecret;
   const fromEnv = process.env.VERIFICATION_CODE_SECRET;
-  if (fromEnv && fromEnv.length >= 16) {
-    codeSecret = Buffer.from(fromEnv, "utf8");
-    return codeSecret;
-  }
-  const row = await db.serverSecret.findUnique({ where: { key: "verification-code-secret" } });
-  if (row) {
-    codeSecret = Buffer.from(row.value, "hex");
-    return codeSecret;
-  }
-  const value = randomBytes(16).toString("hex"); // عشوائية CSPRNG — randomInt محدود بـ 2^48
-  const hex = createHash("sha256").update(value).digest("hex");
-  await db.serverSecret.upsert({ where: { key: "verification-code-secret" }, update: {}, create: { key: "verification-code-secret", value: hex } });
-  codeSecret = Buffer.from(hex, "utf8");
-  return codeSecret;
+  if (fromEnv && fromEnv.length >= 16) return codeSecret = Buffer.from(fromEnv, "utf8");
+  // Decode the persisted value identically after creation and after restart.
+  // The returned upsert row also wins a concurrent first-start race.
+  const row = await db.serverSecret.upsert({
+    where: { key: "verification-code-secret" }, update: {},
+    create: { key: "verification-code-secret", value: randomBytes(32).toString("hex") },
+  });
+  return codeSecret = Buffer.from(row.value, "hex");
 }
 
 async function hashCode(purpose: string, identifier: string, code: string): Promise<string> {
-  const s = await secret();
-  return createHash("sha256").update(`${purpose}:${identifier}:${code}:${s.toString("hex")}`).digest("hex");
+  const key = await secret();
+  return createHash("sha256").update(`${purpose}:${identifier}:${code}:${key.toString("hex")}`).digest("hex");
 }
 
 export type CodePurpose = "phone-verify" | "password-reset";
 
-/**
- * إصدار رمز وإرساله عبر الموفر المهيأ. يعيد تلميح العرض الأخير فقط
- * (الرقم المسنود) — الرمز نفسه لا يعود للعميل أبداً.
- */
-export async function issueCode(
-  purpose: CodePurpose,
-  identifier: string,
-  destination: string,
-  destinationType: "phone" | "email",
-  ownerUserId?: string // v3.6.1 — مالك الطلب: الرمز مرتبط بحسابه
-): Promise<{ sentHint: string }> {
-  // v3.6.1 — إلغاء الرموز السابقة لنفس الغرض والمعرّف و**نفس المالك** حصراً:
-  // طلب مستخدم ثانٍ لنفس الرقم لا يُلغي الرمز الصحيح لمستخدم أول.
-  await db.verificationCode.updateMany({
-    where: { purpose, identifier, consumedAt: null, ...(ownerUserId ? { userId: ownerUserId } : {}) },
-    data: { consumedAt: new Date() },
-  });
-  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  await db.verificationCode.create({
-    data: {
-      purpose,
-      identifier,
-      codeHash: await hashCode(purpose, identifier, code),
-      expiresAt: new Date(Date.now() + CODE_TTL_MS),
-      userId: ownerUserId ?? null,
-    },
-  });
-  const message =
-    purpose === "phone-verify"
-      ? `رمز توثيق درعك: ${code} — صالح 10 دقائق. لا تشاركه مع أي شخص، ولا يطلبك مساعد درعك أو أي جهة به أبداً.`
-      : `رمز استعادة حساب درعك: ${code} — صالح 10 دقائق. لا تشاركه مع أي شخص.`;
-  await deliver(destination, destinationType, message);
-  const digitsOnly = destination.replace(/\D/g, "");
-  return { sentHint: digitsOnly.length >= 4 ? `••••${digitsOnly.slice(-4)}` : "تم الإرسال" };
+/** Console is an explicit local test sink, never a production delivery service. */
+export function codeDeliveryAvailable(_type: "phone" | "email"): boolean {
+  return process.env.NODE_ENV !== "production" &&
+    process.env.AUTH_ALLOW_CONSOLE_CODES === "1" &&
+    process.env.SMS_PROVIDER?.toLowerCase() === "console";
 }
 
-/** موفر التسليم — «console» افتراضياً للعرض. ربط مزود حقيقي موثق في دليل الإعداد */
 async function deliver(destination: string, type: "phone" | "email", message: string): Promise<void> {
-  const provider = (process.env.SMS_PROVIDER ?? "console").toLowerCase();
-  if (type === "email" && provider === "console") {
-    console.log(`[EMAIL-DEMO] إلى ${destination}: ${message}`);
-    return;
+  if (!codeDeliveryAvailable(type)) throw new Error("verification-delivery-unavailable");
+  console.log(`[AUTH-DEVELOPMENT:${type}] ${destination}: ${message}`);
+}
+
+/** Delivery must succeed before the new code becomes usable or old codes expire. */
+export async function issueCode(
+  purpose: CodePurpose, identifier: string, destination: string,
+  destinationType: "phone" | "email", ownerUserId?: string,
+): Promise<{ sentHint: string }> {
+  if (!codeDeliveryAvailable(destinationType)) throw new Error("verification-delivery-unavailable");
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  const record = await db.verificationCode.create({
+    data: {
+      purpose, identifier, userId: ownerUserId ?? null,
+      codeHash: await hashCode(purpose, identifier, code),
+      expiresAt: new Date(Date.now() + CODE_TTL_MS), consumedAt: new Date(),
+    },
+  });
+  const message = purpose === "phone-verify"
+    ? `رمز توثيق درعك: ${code} — صالح 10 دقائق. لا تشاركه مع أي شخص.`
+    : `رمز استعادة حساب درعك: ${code} — صالح 10 دقائق. لا تشاركه مع أي شخص.`;
+  try {
+    await deliver(destination, destinationType, message);
+    await db.$transaction([
+      db.verificationCode.updateMany({
+        where: { purpose, identifier, userId: ownerUserId ?? null, consumedAt: null },
+        data: { consumedAt: new Date() },
+      }),
+      db.verificationCode.update({ where: { id: record.id }, data: { consumedAt: null } }),
+    ]);
+  } catch (error) {
+    // An undelivered code stays unusable; a previously delivered code stays valid.
+    await db.verificationCode.deleteMany({ where: { id: record.id } });
+    throw error;
   }
-  if (provider === "twilio" || provider === "smtp") {
-    // لم يُنفَّذ ربط مزود حقيقي بعد — لا نتصور أنه يعمل (انظر دليل الإعداد)
-    throw new Error("sms-provider-not-configured");
-  }
-  console.log(`[SMS:${provider}] إلى ${destination}: ${message}`);
+  const digits = destination.replace(/\D/g, "");
+  return { sentHint: destinationType === "phone" && digits.length >= 4 ? `••••${digits.slice(-4)}` : "تم الإرسال" };
 }
 
 export interface VerifyResult {
   ok: boolean;
-  /** expired = انتهى الرمز، attempts = تجاوز حد المحاولات، missing/notfound = لا رمز */
   reason?: "notfound" | "expired" | "attempts" | "mismatch";
 }
 
-/** تحقق واستهلاك الرمز — رسالة فشل موحدة عند المستدعِ (لا تعداد) */
+/** An atomic attempt reservation bounds concurrent guesses; consumption and the
+ * protected account update can be committed in the same database transaction. */
 export async function verifyAndConsumeCode(
-  purpose: CodePurpose,
-  identifier: string,
-  code: string,
-  ownerUserId?: string // v3.6.1 — التحقق لا ينظر إلا لرموز هذا المالك
+  purpose: CodePurpose, identifier: string, code: string, ownerUserId?: string,
+  onVerified?: (tx: AuthTransaction) => Promise<void>,
 ): Promise<VerifyResult> {
   const record = await db.verificationCode.findFirst({
-    where: { purpose, identifier, consumedAt: null, ...(ownerUserId ? { userId: ownerUserId } : {}) },
+    where: { purpose, identifier, consumedAt: null, userId: ownerUserId ?? null },
     orderBy: { createdAt: "desc" },
   });
   if (!record) return { ok: false, reason: "notfound" };
-  if (record.expiresAt.getTime() < Date.now()) return { ok: false, reason: "expired" };
-  if (record.attempts >= MAX_ATTEMPTS) return { ok: false, reason: "attempts" };
-  const computed = await hashCode(purpose, identifier, code.trim());
-  const a = Buffer.from(computed, "hex");
-  const b = Buffer.from(record.codeHash, "hex");
-  const match = a.length === b.length && timingSafeEqual(a, b);
-  if (!match) {
-    await db.verificationCode.update({ where: { id: record.id }, data: { attempts: { increment: 1 } } });
-    return { ok: false, reason: "mismatch" };
-  }
-  // v3.6.1 — الاستهلاك الذري: تحديث مشروط بـconsumedAt:null؛ في الطلبات المتزامنة
-  // ينجح واحد حصراً (count=1) والآخر يرى رمزاً مفقوداً — لا استهلاك مزدوج ولا تحديث حسابين.
-  const consumed = await db.verificationCode.updateMany({
-    where: { id: record.id, consumedAt: null },
-    data: { consumedAt: new Date() },
+  if (record.expiresAt.getTime() <= Date.now()) return { ok: false, reason: "expired" };
+  const reserved = await db.verificationCode.updateMany({
+    where: { id: record.id, consumedAt: null, expiresAt: { gt: new Date() }, attempts: { lt: MAX_ATTEMPTS } },
+    data: { attempts: { increment: 1 } },
   });
-  if (consumed.count === 0) return { ok: false, reason: "notfound" };
-  return { ok: true };
+  if (reserved.count !== 1) return { ok: false, reason: "attempts" };
+  const actual = Buffer.from(await hashCode(purpose, identifier, code.trim()), "hex");
+  const expected = Buffer.from(record.codeHash, "hex");
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return { ok: false, reason: "mismatch" };
+  return db.$transaction(async (tx) => {
+    const consumed = await tx.verificationCode.updateMany({
+      where: { id: record.id, consumedAt: null, expiresAt: { gt: new Date() }, attempts: { lte: MAX_ATTEMPTS } },
+      data: { consumedAt: new Date() },
+    });
+    if (consumed.count !== 1) return { ok: false, reason: "notfound" };
+    if (onVerified) await onVerified(tx);
+    return { ok: true };
+  });
 }

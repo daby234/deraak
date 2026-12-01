@@ -7,11 +7,19 @@
  */
 import { db } from "@/lib/db";
 import { ownerAudit } from "@/lib/auth/owner-auth";
+import { disableOwnerMfa } from "@/lib/auth/owner-mfa";
 
 async function main() {
   const account = await db.ownerAccount.findFirst({ select: { id: true } });
   if (!account) {
     console.log("لا حساب مالك مُسنداً — الإسناد مفتوح: bash scripts/owner-setup.sh");
+    await db.$disconnect();
+    return;
+  }
+  if (process.argv.includes("--reset-mfa")) {
+    await disableOwnerMfa(account.id);
+    await ownerAudit({ action: "owner-mfa-recovery", meta: { note: "factor-reset-by-operator", sessionsRevoked: "all" } });
+    console.log("✓ أُعيد ضبط عامل التحقق وأُبطلت الجلسات — الحساب وكلمة المرور محفوظان. سجّل الدخول وفعّل عاملاً جديداً.");
     await db.$disconnect();
     return;
   }

@@ -56,14 +56,16 @@ export function CheckerTabs() {
   // تحميل السجل بعد التركيب فقط لتجنب اختلاف الترطيب —
   // ندمج سجل قاعدة بيانات درعك (المرتبط بالمعرّف المجهول لهذا المتصفح) مع المحلي
   useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
     setHistory(loadHistory());
     const cid = getClientId();
     if (!cid) return;
-    fetch(`/api/checks?cid=${encodeURIComponent(cid)}`)
+    fetch(`/api/checks?cid=${encodeURIComponent(cid)}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { checks?: HistoryItem[] } | null) => {
         const serverChecks = data?.checks;
-        if (!serverChecks?.length) return;
+        if (controller.signal.aborted || !serverChecks?.length) return;
         setHistory((prev) => {
           const seen = new Set(prev.map((h) => `${h.kind}:${h.value}`));
           const merged = [...serverChecks.filter((s) => !seen.has(`${s.kind}:${s.value}`)), ...prev];
@@ -73,6 +75,8 @@ export function CheckerTabs() {
       .catch(() => {
         /* الخادم متقطع — السجل المحلي يكفي */
       });
+    }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, []);
 
   // تحديث فوري لقائمة السجل إذا مُسح من صفحة الإعدادات — إضافة لا تغيّر أي سلوك قائم

@@ -26,7 +26,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -42,7 +41,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { EVIDENCE_CATEGORIES, VAULT_MAX_FILE_BYTES } from "@/lib/blackmail/constants";
-import { getVaultKey, maskKey, regenerateVaultKey } from "@/lib/blackmail/vault-key";
+import { exportVaultKey, getVaultKey, importVaultKey, isVaultKeyPersisted, maskKey, regenerateVaultKey, subscribeVaultKey } from "@/lib/blackmail/vault-key";
 
 export interface EvidenceItem {
   id: string;
@@ -84,8 +83,16 @@ export function BlackmailVault() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ item: EvidenceItem; url: string; kind: "image" | "pdf" | "link" } | null>(null);
+  const [preview, setPreview] = useState<{ item: EvidenceItem; url: string; kind: "image" | "pdf" | "link" | "text" | "download"; text?: string } | null>(null);
   const [mask, setMask] = useState("");
+  const [persistentKey, setPersistentKey] = useState(true);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importValue, setImportValue] = useState("");
+  const keyEpoch = useRef(0);
+  const listRequest = useRef(0);
+  const listController = useRef<AbortController | null>(null);
+  const previewRequest = useRef(0);
+  const forensicRequest = useRef(0);
 
   // نموذج الرفع
   const [category, setCategory] = useState<string>("");
@@ -95,98 +102,159 @@ export function BlackmailVault() {
   const previewUrlRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
+    const requestId = ++listRequest.current;
+    listController.current?.abort();
+    const controller = new AbortController();
+    listController.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 30_000);
     setLoading(true);
     setLoadError(null);
     try {
       const key = getVaultKey();
       setMask(maskKey(key));
-      const res = await fetch("/api/blackmail/evidence", { headers: { "x-vault-key": key } });
+      setPersistentKey(isVaultKeyPersisted());
+      const res = await fetch("/api/blackmail/evidence", { headers: { "x-vault-key": key }, cache: "no-store", signal: controller.signal });
       const data = await res.json();
+      if (requestId !== listRequest.current || key !== getVaultKey()) return;
       if (!res.ok) {
         setLoadError(data.error ?? "تعذر فتح الخزانة");
         return;
       }
       setItems(data.items ?? []);
-    } catch {
-      setLoadError("انقطع الاتصال — أعد المحاولة");
+    } catch (error) {
+      if (requestId === listRequest.current) setLoadError(error instanceof Error && error.message.includes("HTTPS") ? error.message : "تعذر فتح الخزانة — تحقق من الاتصال وأعد المحاولة");
     } finally {
-      setLoading(false);
+      window.clearTimeout(timeout);
+      if (listController.current === controller) listController.current = null;
+      if (requestId === listRequest.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    const initialLoad = window.setTimeout(() => { void load(); }, 0);
+    return () => {
+      window.clearTimeout(initialLoad);
+      listRequest.current += 1;
+      listController.current?.abort();
+      listController.current = null;
+    };
   }, [load]);
 
   // إلغاء رابط المعاينة عند الإغلاق
   const closePreview = useCallback(() => {
-    setPreview((prev) => {
-      if (previewUrlRef.current) {
-        URL.revokeObjectURL(previewUrlRef.current);
-        previewUrlRef.current = null;
-      }
-      return prev ? null : prev;
-    });
+    previewRequest.current += 1;
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPreview(null);
   }, []);
 
-  useEffect(() => closePreview, [closePreview]);
+  useEffect(() => () => {
+    previewRequest.current += 1;
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = null;
+  }, []);
 
   async function openPreview(item: EvidenceItem) {
+    closePreview();
+    const requestId = ++previewRequest.current;
+    const epoch = keyEpoch.current;
     try {
       if (item.mimeType === "text/x-link" && item.linkUrl) {
         setPreview({ item, url: item.linkUrl, kind: "link" });
         return;
       }
-      const res = await fetch(`/api/blackmail/evidence/${item.id}`, { headers: { "x-vault-key": getVaultKey() } });
-      if (!res.ok) {
-        toast.error("تعذر فتح الدليل — تحقق من مفتاح الجهاز");
+      if (!/^(image\/(jpeg|png|gif|webp)|application\/pdf|text\/plain)$/.test(item.mimeType)) {
+        setPreview({ item, url: "", kind: "download" });
         return;
       }
+      const res = await fetch(`/api/blackmail/evidence/${item.id}`, { headers: { "x-vault-key": getVaultKey() }, cache: "no-store", signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error("preview-unavailable");
       const blob = await res.blob();
+      if (requestId !== previewRequest.current || epoch !== keyEpoch.current) return;
+      if (item.mimeType === "text/plain") {
+        const text = await blob.slice(0, 256 * 1024).text();
+        if (requestId !== previewRequest.current || epoch !== keyEpoch.current) return;
+        setPreview({ item, url: "", kind: "text", text });
+        return;
+      }
       const url = URL.createObjectURL(blob);
       previewUrlRef.current = url;
       setPreview({ item, url, kind: item.mimeType === "application/pdf" ? "pdf" : "image" });
     } catch {
-      toast.error("تعذر فتح الدليل");
+      if (requestId === previewRequest.current && epoch === keyEpoch.current) toast.error("تعذر فتح الدليل — أعد المحاولة أو حمّله");
     }
   }
 
   // v3.5.0 — لوحة الجنائية الرقمية لكل دليل: بصمة + عهدة + زمن + تصدير منقّى
   const [forensics, setForensics] = useState<{
+    evidenceId: string;
     evidence: { fileName: string; sha256: string | null; sha256Note: string; meta: Record<string, unknown> | null; metaWarning: string };
     custody: Array<{ action: string; reason: string | null; at: number }>;
     timeline: Array<{ id: string; label: string; at: number; source: string; verified: boolean; documented: { receivedAt: number; sha256: string | null } | null }>;
     localOcr: { available: boolean; note: string };
   } | null>(null);
-  const forensicsIdRef = useRef<string | null>(null);
   const [tlLabel, setTlLabel] = useState("");
   const [tlDate, setTlDate] = useState("");
   const [handoffReason, setHandoffReason] = useState("");
   const [handoffConsent, setHandoffConsent] = useState(false);
   const [busyForensics, setBusyForensics] = useState(false);
 
+  useEffect(() => subscribeVaultKey(() => {
+    keyEpoch.current += 1;
+    listRequest.current += 1;
+    forensicRequest.current += 1;
+    closePreview();
+    setForensics(null);
+    setBusyForensics(false);
+    setBusyId(null);
+    setUploading(false);
+    setTlLabel("");
+    setTlDate("");
+    setHandoffReason("");
+    setHandoffConsent(false);
+    setItems([]);
+    setNote("");
+    setLinkUrl("");
+    setCategory("");
+    void load();
+  }), [closePreview, load]);
+
+  useEffect(() => () => {
+    keyEpoch.current += 1;
+    listRequest.current += 1;
+    forensicRequest.current += 1;
+  }, []);
+
   async function openForensics(item: EvidenceItem) {
-    if (item.mimeType === "text/x-link") {
-      toast.error("الملف الجنائي للأدلة الملفية حصراً — الروابط بلا بايتات لفحصها");
-      return;
-    }
+    if (item.mimeType === "text/x-link") return;
+    const requestId = ++forensicRequest.current;
+    const epoch = keyEpoch.current;
     setBusyForensics(true);
-    forensicsIdRef.current = item.id;
+    setForensics(null);
+    setHandoffReason("");
+    setHandoffConsent(false);
+    setTlLabel("");
+    setTlDate("");
     try {
-      const res = await fetch(`/api/blackmail/evidence/${item.id}/forensics`, { headers: { "x-vault-key": getVaultKey() } });
-      if (!res.ok) {
-        toast.error("تعذر جلب الملف الجنائي");
-        return;
-      }
-      setForensics(await res.json());
+      const res = await fetch(`/api/blackmail/evidence/${item.id}/forensics`, { headers: { "x-vault-key": getVaultKey() }, cache: "no-store", signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error("forensics-unavailable");
+      const data = await res.json();
+      if (requestId !== forensicRequest.current || epoch !== keyEpoch.current) return;
+      setForensics({ ...data, evidenceId: item.id });
     } catch {
-      toast.error("تعذر جلب الملف الجنائي — أعد المحاولة");
+      if (requestId === forensicRequest.current && epoch === keyEpoch.current) toast.error("تعذر جلب الملف الجنائي — أعد المحاولة");
     } finally {
-      setBusyForensics(false);
+      if (requestId === forensicRequest.current && epoch === keyEpoch.current) setBusyForensics(false);
     }
   }
 
   async function addTimelineEvent() {
+    if (!forensics || busyForensics) return;
+    const id = forensics.evidenceId;
+    const epoch = keyEpoch.current;
+    const requestId = forensicRequest.current;
     if (!tlLabel.trim() || !tlDate) {
       toast.error("اكتب وصف الحدث واختر تاريخه");
       return;
@@ -195,24 +263,26 @@ export function BlackmailVault() {
       const res = await fetch("/api/blackmail/timeline", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-vault-key": getVaultKey() },
-        body: JSON.stringify({ label: tlLabel.trim(), occurredAt: new Date(tlDate).toISOString(), evidenceId: forensicsIdRef.current ?? "" }),
+        body: JSON.stringify({ label: tlLabel.trim(), occurredAt: new Date(tlDate).toISOString(), evidenceId: id }),
       });
       const d = await res.json();
+      if (epoch !== keyEpoch.current || requestId !== forensicRequest.current) return;
       if (!res.ok) {
         toast.error(d.error ?? "تعذر حفظ الحدث");
         return;
       }
       toast.success("حدث مُسجل — تاريخ الحادثة يبقى ادعاءً؛ ما يوثَّق بالبصمة هو استلام الدليل ووقته");
       setTlLabel("");
-      if (forensicsIdRef.current) await openForensics({ id: forensicsIdRef.current } as EvidenceItem);
+      await openForensics({ id } as EvidenceItem);
     } catch {
       toast.error("تعذر حفظ الحدث");
     }
   }
 
   async function exportEvidence(kind: "victim-summary" | "handoff") {
-    const id = forensicsIdRef.current;
-    if (!id) return;
+    const id = forensics?.evidenceId;
+    if (!id || busyForensics) return;
+    const epoch = keyEpoch.current;
     if (kind === "handoff" && (!handoffConsent || handoffReason.trim().length < 10)) {
       toast.error("التسليم يتطلب موافقة صريحة + سبباً من 10 أحرف على الأقل");
       return;
@@ -229,12 +299,13 @@ export function BlackmailVault() {
         return;
       }
       const text = await res.text();
+      if (epoch !== keyEpoch.current) return;
       const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
       const a = document.createElement("a");
       a.href = url;
       a.download = kind === "handoff" ? "deraak-handoff.json" : "deraak-summary.json";
       a.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success(kind === "handoff" ? "حزمة التسليم جاهزة — سُجلت في سلسلة العهدة" : "الملخص المنقّى جاهز — المعرفات مقنّعة");
     } catch {
       toast.error("تعذر التصدير");
@@ -242,54 +313,69 @@ export function BlackmailVault() {
   }
 
   async function download(item: EvidenceItem) {
+    const epoch = keyEpoch.current;
     try {
-      const res = await fetch(`/api/blackmail/evidence/${item.id}`, { headers: { "x-vault-key": getVaultKey() } });
+      const res = await fetch(`/api/blackmail/evidence/${item.id}`, { headers: { "x-vault-key": getVaultKey() }, cache: "no-store", signal: AbortSignal.timeout(30_000) });
       if (!res.ok) {
         toast.error("تعذر التحميل");
         return;
       }
       const blob = await res.blob();
+      if (epoch !== keyEpoch.current) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = item.fileName;
       a.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
       toast.error("تعذر التحميل — أعد المحاولة");
     }
   }
 
   async function remove(item: EvidenceItem) {
+    const epoch = keyEpoch.current;
     setBusyId(item.id);
     try {
       const res = await fetch(`/api/blackmail/evidence/${item.id}`, {
         method: "DELETE",
         headers: { "x-vault-key": getVaultKey() },
+        signal: AbortSignal.timeout(30_000),
       });
       const data = await res.json();
+      if (epoch !== keyEpoch.current) return;
       if (!res.ok) {
         toast.error(data.error ?? "تعذر الحذف");
         return;
       }
+      listRequest.current += 1;
+      setLoading(false);
       setItems((prev) => prev.filter((x) => x.id !== item.id));
+      closePreview();
+      forensicRequest.current += 1;
+      setForensics(null);
+      setBusyForensics(false);
+      setHandoffConsent(false);
       toast.success("حُذف الدليل نهائياً من الخزانة");
     } catch {
       toast.error("تعذر الحذف — أعد المحاولة");
     } finally {
-      setBusyId(null);
+      if (epoch === keyEpoch.current) setBusyId(null);
     }
   }
 
-  async function upload(body: FormData) {
+  async function upload(body: FormData, expectedEpoch = keyEpoch.current) {
+    if (expectedEpoch !== keyEpoch.current) return;
     setUploading(true);
     try {
       const res = await fetch("/api/blackmail/evidence", {
         method: "POST",
         headers: { "x-vault-key": getVaultKey() },
         body,
+        signal: AbortSignal.timeout(30_000),
       });
       const data = await res.json();
+      if (expectedEpoch !== keyEpoch.current) return;
       if (!res.ok) {
         toast.error(data.error ?? "فشل الرفع");
         return;
@@ -297,6 +383,8 @@ export function BlackmailVault() {
       // أُضيف الدليل إلى أعلى القائمة إن كانت بياناته كاملة — وإلا نُعيد قراءة الخزانة (حماية من استجابة ناقصة)
       const it = data.item as EvidenceItem | undefined;
       if (it?.id && typeof it.mimeType === "string") {
+        listRequest.current += 1;
+        setLoading(false);
         setItems((prev) => [it, ...prev]);
       } else {
         void load();
@@ -308,14 +396,15 @@ export function BlackmailVault() {
     } catch {
       toast.error("فشل الرفع — تحقق من الشبكة");
     } finally {
-      setUploading(false);
+      if (expectedEpoch === keyEpoch.current) setUploading(false);
     }
   }
 
   async function onFiles(list: FileList | null) {
-    if (!list?.length) return;
-    const key = getVaultKey();
+    if (!list?.length || uploading) return;
+    const epoch = keyEpoch.current;
     for (const f of Array.from(list)) {
+      if (epoch !== keyEpoch.current) break;
       if (f.size > VAULT_MAX_FILE_BYTES) {
         toast.error(`«${f.name}» أكبر من 5 ميجابايت`);
         continue;
@@ -324,16 +413,43 @@ export function BlackmailVault() {
       fd.append("file", f);
       fd.append("category", category || "أخرى");
       if (note.trim()) fd.append("note", note.trim());
-      await upload(fd);
+      await upload(fd, epoch);
     }
     if (fileInput.current) fileInput.current.value = "";
   }
 
-  async function regenerate() {
-    regenerateVaultKey();
-    setMask(maskKey(getVaultKey()));
-    setItems([]);
-    toast.info("مفتاح جديد جاهز — الخزانة فارغة لهذا المفتاح، والأدلة القديمة غير قابلة للاستعادة");
+  function backupKey() {
+    try {
+      const url = URL.createObjectURL(new Blob([exportVaultKey()], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "deraak-vault-key.json";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success("احفظ نسخة المفتاح في مكان خاص — من يملكها يستطيع فتح خزانتك");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ المفتاح");
+    }
+  }
+
+  function restoreKey() {
+    try {
+      importVaultKey(importValue);
+      setImportValue("");
+      setImportOpen(false);
+      toast.success("تم استيراد المفتاح — جارٍ فتح خزانته");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "المفتاح غير صالح");
+    }
+  }
+
+  function regenerate() {
+    try {
+      regenerateVaultKey();
+      toast.info("فُتحت خزانة جديدة — الأدلة القديمة تبقى متاحة فقط بنسخة مفتاحها السابق");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر توليد المفتاح");
+    }
   }
 
   return (
@@ -350,33 +466,58 @@ export function BlackmailVault() {
             </p>
           </div>
         </div>
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="outline" size="sm" className="gap-2">
-              <RefreshCw className="size-4" aria-hidden />
-              توليد مفتاح جديد
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent dir="rtl">
-            <AlertDialogHeader>
-              <AlertDialogTitle className="flex items-center gap-2">
-                <KeyRound className="size-5 text-red-400" aria-hidden />
-                توليد مفتاح جديد للخزانة؟
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                الأدلة المحفوظة بالمفتاح الحالي ستصبح غير قابلة للوصول نهائياً — لا يمكن استعادتها بأي طريقة.
-                استخدم هذا الخيار فقط إذا كنت تريد إفراغ الخزانة فعلياً أو فقدت الأدلة القديمة عمداً.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="flex-row-reverse gap-2">
-              <AlertDialogAction className="bg-red-500/80 font-bold text-white hover:bg-red-500" onClick={regenerate}>
-                نعم — توليد مفتاح جديد
-              </AlertDialogAction>
-              <AlertDialogCancel>تراجع</AlertDialogCancel>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={backupKey} className="gap-2"><Download className="size-4" aria-hidden />حفظ نسخة المفتاح</Button>
+          <Button variant="outline" size="sm" onClick={() => setImportOpen(true)} disabled={uploading || !!busyId} className="gap-2"><KeyRound className="size-4" aria-hidden />استيراد مفتاح</Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2" disabled={uploading || !!busyId}>
+                <RefreshCw className="size-4" aria-hidden />
+                توليد مفتاح جديد
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent dir="rtl">
+              <AlertDialogHeader>
+                <AlertDialogTitle className="flex items-center gap-2">
+                  <KeyRound className="size-5 text-red-400" aria-hidden />
+                  توليد مفتاح جديد للخزانة؟
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  احفظ نسخة المفتاح الحالي أولاً إذا أردت العودة إلى أدلتك. هذا الإجراء يفتح خزانة جديدة ولا يحذف الملفات القديمة من الخادم.
+                  لا يمكن فتح الخزانة القديمة بعد التبديل بدون نسخة مفتاحها.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter className="flex-row-reverse gap-2">
+                <AlertDialogAction className="bg-red-500/80 font-bold text-white hover:bg-red-500" onClick={regenerate}>
+                  نعم — توليد مفتاح جديد
+                </AlertDialogAction>
+                <AlertDialogCancel>تراجع</AlertDialogCancel>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
       </div>
+      {!persistentKey && (
+        <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
+          المتصفح يمنع حفظ المفتاح. سيبقى صالحاً خلال هذه الصفحة فقط؛ احفظ نسخة المفتاح قبل إغلاق الصفحة أو إعادة تحميلها، ثم استوردها لاستعادة الوصول.
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">نسخة المفتاح تمنح الوصول إلى الأدلة؛ احتفظ بها في مكان خاص. حفظ النسخة لا يشاركها مع أي جهة.</p>
+      <Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) setImportValue(""); }}>
+        <DialogContent dir="rtl">
+          <DialogHeader><DialogTitle>استيراد مفتاح الخزانة</DialogTitle><DialogDescription>احفظ مفتاح الخزانة الحالية أولاً. الاستيراد يبدّل الخزانة المفتوحة ولا يحذف ملفات أي خزانة.</DialogDescription></DialogHeader>
+          <Label htmlFor="vault-import-file">ملف المفتاح المحفوظ</Label>
+          <Input id="vault-import-file" type="file" accept=".json,.txt" onChange={async (event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            if (file.size > 2048) { toast.error("ملف المفتاح غير صالح"); return; }
+            try { setImportValue(await file.text()); } catch { toast.error("تعذر قراءة ملف المفتاح"); }
+          }} />
+          <Label htmlFor="vault-import-key">أو ألصق المفتاح السري</Label>
+          <Input id="vault-import-key" type="password" value={importValue} onChange={(event) => setImportValue(event.target.value)} maxLength={2048} autoComplete="off" dir="ltr" />
+          <Button onClick={restoreKey} disabled={!importValue.trim()}>فتح الخزانة بهذا المفتاح</Button>
+        </DialogContent>
+      </Dialog>
 
       {/* نموذج الإضافة */}
       <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
@@ -543,7 +684,8 @@ export function BlackmailVault() {
                 </li>
               );
             })}
-
+          </ul>
+        )}
           {forensics && (
             <div className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/5 p-4" aria-label="الملف الجنائي للدليل">
               <div className="flex items-center justify-between">
@@ -551,7 +693,7 @@ export function BlackmailVault() {
                   <Fingerprint className="size-4 text-amber-300" aria-hidden />
                   الملف الجنائي — {forensics.evidence.fileName}
                 </h4>
-                <button type="button" onClick={() => setForensics(null)} className="text-xs font-bold text-muted-foreground hover:text-foreground">إغلاق</button>
+                <button type="button" onClick={() => { forensicRequest.current += 1; setForensics(null); setBusyForensics(false); setHandoffConsent(false); }} className="text-xs font-bold text-muted-foreground hover:text-foreground">إغلاق</button>
               </div>
 
               <p className="mt-2 break-all rounded-lg bg-background/50 px-2 py-1.5 font-mono text-[11px] text-amber-200" dir="ltr">
@@ -616,8 +758,7 @@ export function BlackmailVault() {
                 </div>
               </div>
             </div>
-          )}          </ul>
-        )}
+          )}
       </div>
 
       {/* المعاينة الآمنة */}
@@ -634,6 +775,12 @@ export function BlackmailVault() {
           </DialogHeader>
           {preview?.kind === "image" && (
             <img src={preview.url} alt={`معاينة ${preview.item.fileName}`} className="max-h-[55vh] w-full rounded-lg border border-border object-contain" />
+          )}
+          {preview?.kind === "text" && (
+            <div><p className="mb-2 text-xs text-muted-foreground">معاينة نصية لأول 256 كيلوبايت؛ لتحميل الملف كاملاً استخدم زر التحميل.</p><pre dir="auto" className="max-h-[55vh] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border p-3 text-xs">{preview.text}</pre></div>
+          )}
+          {preview?.kind === "download" && (
+            <div className="space-y-3"><p className="text-sm text-muted-foreground">هذا النوع لا يدعم المعاينة داخل المتصفح. يمكنك تحميل الملف وفتحه بالتطبيق المناسب.</p><Button onClick={() => void download(preview.item)} className="gap-2"><Download className="size-4" aria-hidden />تحميل {preview.item.fileName}</Button></div>
           )}
           {preview?.kind === "pdf" && (
             <iframe src={preview.url} title={`معاينة ${preview.item.fileName}`} className="h-[55vh] w-full rounded-lg border border-border" />

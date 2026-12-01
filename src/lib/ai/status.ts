@@ -17,6 +17,7 @@ export interface AiStatusReport {
   engines: EngineReport[];
   vision: boolean;
   deep: boolean;
+  deepSupported: false;
 }
 
 /** Checking configuration is free and does not transmit any content.
@@ -39,6 +40,7 @@ export async function getAiStatus(_deep: boolean): Promise<AiStatusReport> {
     }],
     vision: false,
     deep: false,
+    deepSupported: false,
   };
 }
 

@@ -1,0 +1,9 @@
+{
+  "BlackmailReport": ["description", "suspectHint", "contactValue", "riskJson", "timelineJson", "messagesJson", "assistantJson"],
+  "AssistanceRequest": ["message", "contactValue"],
+  "AuthorityCase": ["title", "assignedReviewer", "timelineJson", "notesJson", "commsJson"],
+  "SubmissionReceipt": ["receiptJson"],
+  "EvidenceFile": ["fileName", "note", "linkUrl", "metaJson"],
+  "ForensicTimelineEvent": ["label"],
+  "EvidenceCustodyEvent": ["reason"]
+}

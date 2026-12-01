@@ -25,8 +25,8 @@ export async function GET(req: NextRequest) {
     return noStore(NextResponse.json({ error: "غير مصرح — الدخول عبر بوابة المالك أولاً" }, { status: 401 }));
   }
 
-  // الفحص العميق هنا مقصود إدارياً — مكتفي مؤقتاً حتى لا يضغط كل فتح للوحة على المزود
-  const status = await getAiStatus(true);
+  // Configuration only: opening the panel never sends a model request.
+  const status = await getAiStatus(false);
   const metrics = snapshotAiMetrics();
   const labEnabled = await labActiveEnabled();
 

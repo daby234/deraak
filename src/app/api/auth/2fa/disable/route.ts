@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { sameOriginOk, csrfFail, currentUser, revokeOtherUserSessions } from "@/lib/auth/session";
+import { sameOriginOk, csrfFail, currentUser } from "@/lib/auth/session";
 import { verifyPassword } from "@/lib/auth/password";
 import { disableTotp, verifySecondFactor } from "@/lib/auth/totp-service";
 import { writeAudit } from "@/lib/auth/audit";
@@ -46,22 +46,17 @@ export async function POST(req: NextRequest) {
   if (user.passwordHash) {
     const ok = parsed.data.password ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
     if (!ok) return NextResponse.json({ error: "كلمة المرور غير صحيحة" }, { status: 401 });
-  } else {
-    if (!parsed.data.code) {
-      return NextResponse.json({ error: "أدخل رمزاً من التطبيق لتأكيد الإيقاف" }, { status: 400 });
-    }
-    const v = await verifySecondFactor(user.id, parsed.data.code);
-    if (!v.ok) return NextResponse.json({ error: v.error ?? "الرمز غير صحيح" }, { status: 401 });
   }
+  if (!parsed.data.code) return NextResponse.json({ error: "أدخل رمز التطبيق أو رمزاً احتياطياً لتأكيد الإيقاف" }, { status: 400 });
+  const v = await verifySecondFactor(user.id, parsed.data.code);
+  if (!v.ok) return NextResponse.json({ error: v.error ?? "الرمز غير صحيح" }, { status: 401 });
 
-  await disableTotp(user.id);
+  await disableTotp(user.id, cs.sessionId);
   // v3.3.7 — الإيقاف يخفض ضمان كل الجلسات القائمة فوراً:
   // - كل الجلسات الأخرى تُبطل (أُصدرت بضمان 2FA لم يعد قائماً).
   // - الجلسة الحالية تبقى (صاحبها أثبت هويته للتو بكلمة مرور/رمز) لكن مؤشر
   //   mfaVerifiedAt يُسقط خادمياً — لا صلاحية إشرافية قبل إعادة التفعيل وإعادة
   //   إنجاز العامل الثاني، حتى لو ظل المستخدم مسجل الدخول للتصفح.
-  await revokeOtherUserSessions(user.id, cs.sessionId);
-  await db.userSession.update({ where: { id: cs.sessionId }, data: { mfaVerifiedAt: null } });
   await writeAudit({
     req,
     actor: user,

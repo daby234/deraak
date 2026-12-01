@@ -4,9 +4,7 @@
  *   bun scripts/view-blackmail-reports.ts            → ملخص كل البلاغات (حقول غير حساسة)
  *   bun scripts/view-blackmail-reports.ts AB-4F7K2Q  → تفاصيل بلاغ محدد بكامل حقله
  */
-import { PrismaClient } from "@prisma/client";
-
-const db = new PrismaClient();
+import { db } from "../src/lib/db";
 const ref = process.argv[2]?.trim();
 
 try {

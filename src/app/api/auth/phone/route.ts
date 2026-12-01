@@ -3,8 +3,8 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { currentUser, sameOriginOk, csrfFail } from "@/lib/auth/session";
 import { normalizeContact } from "@/lib/auth/identity";
-import { issueCode, verifyAndConsumeCode } from "@/lib/auth/codes";
-import { limitKeyed } from "@/lib/auth/rate-limit";
+import { issueCode, verifyAndConsumeCode, codeDeliveryAvailable } from "@/lib/auth/codes";
+import { limitKeyedSharedStrict } from "@/lib/auth/rate-limit";
 import { clientIpFrom, ipHash } from "@/lib/auth/ip";
 import { writeAudit } from "@/lib/auth/audit";
 
@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 /**
  * توثيق ملكية رقم الهاتف — شرط الدخول بالهاتف لاحقاً:
  * - POST {intent:"request", phone} → رمز 6 أرقام عبر موفر SMS المهيأ
- *   (وضع العرض الحالي: يطبع الخادم الرمز في سجله فقط — لا يُعاد للعميل).
+ *   (غير متاح دون موفر؛ مخرج الاختبار المحلي يتطلب تفعيلًا صريحًا).
  * - POST {intent:"verify", code} → يثبت الملكية (phoneVerifiedAt).
  * الرقم يُحفظ مرة واحدة على الحساب (contact) مع تمييز نوعه — تغييره يتطلب
  * توثيقاً من جديد للرقم الجديد.
@@ -21,6 +21,7 @@ export const runtime = "nodejs";
 
 const requestSchema = z.object({ intent: z.literal("request"), phone: z.string().trim().min(7).max(30) });
 const verifySchema = z.object({ intent: z.literal("verify"), code: z.string().trim().length(6) });
+class PhoneBindingConflict extends Error {}
 
 export async function POST(req: NextRequest) {
   if (!sameOriginOk(req)) return csrfFail();
@@ -41,8 +42,12 @@ export async function POST(req: NextRequest) {
   // ===== طلب رمز التوثيق =====
   const reqParsed = requestSchema.safeParse(body);
   if (reqParsed.success) {
-    const phoneLimit = limitKeyed(`phone-req:${user.id}`, 3, 10 * 60_000);
-    const ipLimit = limitKeyed(`phone-req-ip:${ipH ?? "unknown"}`, 8, 3_600_000);
+    if (!codeDeliveryAvailable("phone")) return NextResponse.json({ error: "توثيق الهاتف غير متاح حالياً لأن إرسال الرموز غير مفعّل." }, { status: 503 });
+    const [phoneLimit, ipLimit] = await Promise.all([
+      limitKeyedSharedStrict(`phone-req:${user.id}`, 3, 10 * 60_000),
+      limitKeyedSharedStrict(`phone-req-ip:${ipH ?? "unknown"}`, 8, 3_600_000),
+    ]);
+    if (phoneLimit.unavailable || ipLimit.unavailable) return NextResponse.json({ error: "خدمة التحقق غير متاحة مؤقتاً" }, { status: 503 });
     if (!phoneLimit.allowed || !ipLimit.allowed) {
       return NextResponse.json({ error: "طلبات رموز كثيرة — انتظر قليلاً ثم أعد المحاولة" }, { status: 429 });
     }
@@ -60,7 +65,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, phone: c.contact, sentHint: sent.sentHint });
     } catch {
       return NextResponse.json(
-        { error: "قناة إرسال الرموز غير مهيأة في هذا النشر — في وضع العرض يظهر الرمز في سجل الخادم (docs/AUTH-SETUP.md)" },
+        { error: "تعذر إرسال الرمز الآن — أعد المحاولة لاحقاً" },
         { status: 503 }
       );
     }
@@ -69,7 +74,8 @@ export async function POST(req: NextRequest) {
   // ===== تأكيد الرمز =====
   const verParsed = verifySchema.safeParse(body);
   if (verParsed.success) {
-    const verifyLimit = limitKeyed(`phone-ver:${user.id}`, 8, 10 * 60_000);
+    const verifyLimit = await limitKeyedSharedStrict(`phone-ver:${user.id}`, 8, 10 * 60_000);
+    if (verifyLimit.unavailable) return NextResponse.json({ error: "خدمة التحقق غير متاحة مؤقتاً" }, { status: 503 });
     if (!verifyLimit.allowed) {
       return NextResponse.json({ error: "محاولات كثيرة — اطلب رمزاً جديداً بعد قليل" }, { status: 429 });
     }
@@ -80,19 +86,28 @@ export async function POST(req: NextRequest) {
       orderBy: { createdAt: "desc" },
     });
     const identifier = pending?.identifier ?? "";
-    const result = await verifyAndConsumeCode("phone-verify", identifier, verParsed.data.code, user.id);
+    let result;
+    try {
+      result = await verifyAndConsumeCode("phone-verify", identifier, verParsed.data.code, user.id, async (tx) => {
+        // Consume the code and bind the verified number together. A conflict or
+        // database failure rolls back consumption, so the user can safely retry.
+        const clash = await tx.user.findFirst({ where: { contact: identifier, id: { not: user.id } }, select: { id: true } });
+        if (clash) throw new PhoneBindingConflict();
+        const updated = await tx.user.updateMany({
+          where: { id: user.id, contact: user.contact, status: { not: "banned" } },
+          data: { contact: identifier, contactType: "phone", phoneVerifiedAt: new Date() },
+        });
+        if (updated.count !== 1) throw new Error("phone-account-changed");
+      });
+    } catch (error) {
+      if (error instanceof PhoneBindingConflict || (error && typeof error === "object" && "code" in error && error.code === "P2002")) {
+        return NextResponse.json({ error: "هذا الرقم أصبح مرتبطاً بحساب آخر — اطلب رمزاً لرقم جديد" }, { status: 409 });
+      }
+      return NextResponse.json({ error: "تعذر حفظ التوثيق الآن — أعد المحاولة لاحقاً" }, { status: 503 });
+    }
     if (!result.ok || !identifier) {
       return NextResponse.json({ error: "الرمز غير صحيح أو منتهٍ — اطلب رمزاً جديداً" }, { status: 403 });
     }
-    // الرمز يعود لحساب آخر؟ نربط فقط إن كان الرقم حراً
-    const clash = await db.user.findFirst({ where: { contact: identifier, id: { not: user.id } }, select: { id: true } });
-    if (clash) {
-      return NextResponse.json({ error: "هذا الرقم أصبح مرتبطاً بحساب آخر — اطلب رمزاً لرقم جديد" }, { status: 409 });
-    }
-    const updated = await db.user.update({
-      where: { id: user.id },
-      data: { contact: identifier, contactType: "phone", phoneVerifiedAt: new Date() },
-    });
     await writeAudit({ req, actor: user, action: "auth-event", targetType: "user", targetId: user.id, meta: { event: "phone-verified", phoneMasked: `••••${identifier.slice(-4)}` } });
     return NextResponse.json({ ok: true, phoneVerified: true, phone: identifier });
   }

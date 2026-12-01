@@ -50,7 +50,9 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
   const [consent, setConsent] = useState<boolean | null>(null); // null = لم يقرر بعد
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastLength = useRef(0);
+  const requestRef = useRef<AbortController | null>(null);
   const qwen = useBrowserQwen();
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   // قراءة الموافقة المحفوظة محلياً على الجهاز — بعد أول رسم لتجنب تعارض الترطيب
   useEffect(() => {
@@ -77,7 +79,9 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
 
   async function send(text?: string) {
     const content = (text ?? input).trim();
-    if (!content || loading) return;
+    if (!content || loading || requestRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
     setError(null);
     setInput("");
     const next: ChatMessage[] = [...messages, { role: "user", content }];
@@ -90,8 +94,10 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
       setMessages(messages);
       setInput(current => current || content);
     };
+    let answered = false;
     try {
       const res = await fetch("/api/ai/chat", {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35_000)]),
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -102,24 +108,30 @@ export function AiAssistant({ engine = "auto" }: { engine?: EngineChoice }) {
         }),
       });
       const data = await res.json();
+      if (controller.signal.aborted) return;
       if (!res.ok) {
         setError(data.error ?? "تعذر الحصول على رد — أعد المحاولة");
         restoreFailedTurn();
         return;
       }
+      if (typeof data.reply !== "string" || !data.reply.trim()) throw new Error("Invalid reply");
       const safeReply: ChatMessage = { role: "assistant", content: data.reply as string, mode: data.mode as AiMode, engine: data.engine as EngineUsedUI, note: typeof data.note === "string" ? data.note : undefined };
       // Keep the authoritative local answer visible immediately; generated
       // educational enrichment is optional and never fed back into history.
       setMessages([...next, safeReply]);
+      answered = true;
       if (qwen.ready && typeof data.browserPrompt === "string") {
         const extra = await qwen.explain(data.browserPrompt, safeReply.content);
-        if (extra) setMessages([...next, { ...safeReply, browserExplanation: extra }]);
+        if (extra && !controller.signal.aborted) setMessages([...next, { ...safeReply, browserExplanation: extra }]);
       }
     } catch {
-      setError("انقطع الاتصال — أعد المحاولة");
-      restoreFailedTurn();
+      if (!controller.signal.aborted) {
+        setError("تعذر اكتمال الرد أو انتهت المهلة — رسالتك محفوظة هنا لإعادة المحاولة");
+        if (!answered) restoreFailedTurn();
+      }
     } finally {
-      setLoading(false);
+      if (requestRef.current === controller) requestRef.current = null;
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
 

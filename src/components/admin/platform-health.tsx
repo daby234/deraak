@@ -5,7 +5,9 @@
  * منذ v3.3.6: بلا مفتاح في المتصفح — الطلب يُوثَّق بجلسة الحساب الإشرافي
  * (كوكي HttpOnly) ويُرفض خادمياً لغير المشرف. عدّادات فقط + صحة النظام.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useShell } from "@/components/shell/shell-context";
+import { getSupervisorAccess, subscribeUnlock } from "@/components/shell/hidden-unlock";
 import { Activity, Loader2, RefreshCcw, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 
@@ -27,17 +29,28 @@ interface PlatformData {
 }
 
 export function PlatformHealth() {
+  const { activeView } = useShell();
+  const access = useSyncExternalStore(subscribeUnlock, getSupervisorAccess, getSupervisorAccess);
+  return activeView === "admin" && access.canAdmin ? <PlatformHealthData /> : null;
+}
+
+function PlatformHealthData() {
   const [data, setData] = useState<PlatformData | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(false);
   const [denied, setDenied] = useState(false);
 
   const load = useCallback(async () => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
     setLoading(true);
     setDenied(false);
     try {
       // الإذن بجلسة الحساب الإشرافي حصراً — لا مفتاح في الترويسات ولا في التخزين
-      const res = await fetch("/api/admin/platform", { cache: "no-store" });
+      const res = await fetch("/api/admin/platform", { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
       const json = await res.json().catch(() => null);
+      if (controller.signal.aborted) return;
       if (!res.ok) {
         if (res.status === 401) setDenied(true);
         else toast.error(json?.error ?? "تعذر جلب الإحصاءات");
@@ -45,14 +58,15 @@ export function PlatformHealth() {
       }
       setData(json as PlatformData);
     } catch {
-      toast.error("تعذر الاتصال بالخادم");
+      if (!controller.signal.aborted) toast.error("تعذر الاتصال بالخادم");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    load();
+    const timer = setTimeout(() => void load(), 0);
+    return () => { clearTimeout(timer); requestRef.current?.abort(); };
   }, [load]);
 
   const cells: Array<{ label: string; value?: number }> = data

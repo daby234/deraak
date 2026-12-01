@@ -4,7 +4,7 @@
  * تتبع البلاغ — بالرقم المرجعي + رمز التتبع فقط (بلا أي بيانات تعريف).
  * صدقية: المراحل تعكس ما حدث فعلاً داخل المنصة؛ لا نعلن إرسال البلاغ لأي جهة رسمية.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   CheckCircle2,
@@ -62,12 +62,37 @@ function arDate(iso: string): string {
   }
 }
 
-export function BlackmailTrack() {
-  const [ref, setRef] = useState("");
-  const [code, setCode] = useState("");
+type TrackPrefill = { reference: string; accessCode: string };
+
+export function BlackmailTrack({ prefill }: { prefill?: TrackPrefill | null }) {
+  const initial = prefill && /^AB-[A-Z2-9]{6}$/i.test(prefill.reference) && /^[A-Z2-9]{4}-[A-Z2-9]{4}$/i.test(prefill.accessCode)
+    ? { reference: prefill.reference.toUpperCase(), accessCode: prefill.accessCode.toUpperCase() }
+    : null;
+  // Selecting another receipt starts a fresh lookup, including cancellation of the old request.
+  return <BlackmailTrackLookup key={initial ? `${initial.reference}:${initial.accessCode}` : "manual"} initial={initial} />;
+}
+
+function BlackmailTrackLookup({ initial }: { initial: TrackPrefill | null }) {
+  const [ref, setRef] = useState(initial?.reference ?? "");
+  const [code, setCode] = useState(initial?.accessCode ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TrackResult | null>(null);
+  const pendingRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    const pending = pendingRequest.current;
+    pendingRequest.current = null;
+    pending?.abort();
+  }, []);
+
+  function clearLookup() {
+    pendingRequest.current?.abort();
+    pendingRequest.current = null;
+    setLoading(false);
+    setResult(null);
+    setError(null);
+  }
 
   async function track() {
     const r = ref.trim().toUpperCase();
@@ -80,11 +105,23 @@ export function BlackmailTrack() {
       setError("صيغة رمز التتبع غير صحيحة — مثال: 7K2M-QP4R");
       return;
     }
+    pendingRequest.current?.abort();
+    const controller = new AbortController();
+    pendingRequest.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 20_000);
     setError(null);
+    setResult(null);
     setLoading(true);
     try {
-      const res = await fetch(`/api/blackmail/track?ref=${encodeURIComponent(r)}&code=${encodeURIComponent(c)}`);
+      const res = await fetch("/api/blackmail/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ref: r, code: c }),
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const data = await res.json();
+      if (pendingRequest.current !== controller) return;
       if (!res.ok) {
         setResult(null);
         setError(data.error ?? "تعذر التتبع — أعد المحاولة");
@@ -92,9 +129,16 @@ export function BlackmailTrack() {
       }
       setResult(data as TrackResult);
     } catch {
-      setError("انقطع الاتصال — أعد المحاولة");
+      if (pendingRequest.current === controller) {
+        setResult(null);
+        setError("تعذر الاتصال أو انتهت مهلة البحث — أعد المحاولة");
+      }
     } finally {
-      setLoading(false);
+      window.clearTimeout(timeout);
+      if (pendingRequest.current === controller) {
+        pendingRequest.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -116,8 +160,9 @@ export function BlackmailTrack() {
             <Label htmlFor="ab-track-ref" className="text-sm font-bold">الرقم المرجعي</Label>
             <Input
               id="ab-track-ref"
+              maxLength={9}
               value={ref}
-              onChange={(e) => setRef(e.target.value.toUpperCase())}
+              onChange={(e) => { clearLookup(); setRef(e.target.value.toUpperCase()); }}
               placeholder="AB-4F7K2Q"
               className="mt-1.5 font-mono tracking-wider"
               dir="ltr"
@@ -128,8 +173,10 @@ export function BlackmailTrack() {
             <Label htmlFor="ab-track-code" className="text-sm font-bold">رمز التتبع السري</Label>
             <Input
               id="ab-track-code"
+              type="password"
+              maxLength={9}
               value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              onChange={(e) => { clearLookup(); setCode(e.target.value.toUpperCase()); }}
               placeholder="7K2M-QP4R"
               className="mt-1.5 font-mono tracking-wider"
               dir="ltr"

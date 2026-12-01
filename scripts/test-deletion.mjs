@@ -74,7 +74,7 @@ async function main() {
   }, "del-b");
   const d6 = await r6.json();
   check("الحذف الذاتي الفعلي لبلاغ ابتزاز مؤهل", r6.ok && d6.deleted === true);
-  const r6b = await api(`/api/blackmail/track?ref=${B_REF}&code=${d1.accessCode}`, {}, "track-b");
+  const r6b = await api("/api/blackmail/track", { method: "POST", body: JSON.stringify({ ref: B_REF, code: d1.accessCode }) }, "track-b");
   check("بعد الحذف: تتبع نفس البلاغ يفشل بالاستجابة العامة (404)", r6b.status === 404);
 
   // 7) حذف بلاغ مجتمعي مؤهل

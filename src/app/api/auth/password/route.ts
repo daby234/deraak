@@ -3,172 +3,115 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { hashPassword, verifyPassword, checkPasswordPolicy } from "@/lib/auth/password";
 import { normalizeContact, publicUser } from "@/lib/auth/identity";
-import { createSessionForUser, setSessionCookie, sameOriginOk, csrfFail, revokeAllUserSessions, currentUser } from "@/lib/auth/session";
+import { createSessionForUser, setSessionCookie, sameOriginOk, csrfFail, currentUser, clearSessionCookie } from "@/lib/auth/session";
 import { limitKeyedSharedStrict, recordAuthAttempt, identifierHash } from "@/lib/auth/rate-limit";
-import { issueCode, verifyAndConsumeCode } from "@/lib/auth/codes";
+import { issueCode, verifyAndConsumeCode, codeDeliveryAvailable } from "@/lib/auth/codes";
 import { clientIpFrom, ipHash } from "@/lib/auth/ip";
 import { writeAudit } from "@/lib/auth/audit";
 
 export const runtime = "nodejs";
-
-/**
- * استعادة كلمة المرور — رمز تحقق يُرسل إلى التواصل الموثق (هاتف عبر موفر SMS
- * المهيأ، أو بريد في وضع عرض العرض الحالي). ضد التعداد:
- * - طلب الرمز يرد دائماً بنفس الرسالة العامة سواء وُجد الحساب أو لا.
- * - التأكيد برسالة فشل موحدة (لا تمييز رمز خاطئ عن معرف غير موجود).
- * - عند النجاح: كلمة مرور جديدة + إبطال كل الجلسات + دخول جديد بجلسة مطوّرة.
- */
-
-const GENERIC = { error: "إن كان الحساب موجوداً ببيانات استعادة صحيحة فستصلك خطوات الاستعادة — تحقق أيضاً من سجل الخادم في بيئة العرض" };
-
+const GENERIC = { ok: true, message: "إذا طابقت البيانات حساباً قابلاً للاستعادة فستصلك خطوات الاستعادة إلى وسيلة التواصل المسجلة." };
+const INVALID = { error: "لا يمكن التحقق من هذه البيانات — تأكد من الرمز والمعرف" };
+class ResetPolicyError extends Error {}
 const bodySchema = z.object({
-  intent: z.enum(["request", "confirm"]),
-  identifier: z.string().trim().min(3).max(80).optional(),
-  code: z.string().trim().max(10).optional(),
-  newPassword: z.string().max(128).optional(),
+  intent: z.enum(["request", "confirm"]), identifier: z.string().trim().min(3).max(120),
+  code: z.string().trim().max(10).optional(), newPassword: z.string().max(128).optional(),
 });
+
+function canonicalIdentifier(raw: string): string {
+  const contact = normalizeContact(raw);
+  return contact.ok ? contact.contact : raw.trim().toLowerCase();
+}
 
 export async function POST(req: NextRequest) {
   if (!sameOriginOk(req)) return csrfFail();
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
+  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
+  const identifier = canonicalIdentifier(parsed.data.identifier);
+  const [identH, ipH] = await Promise.all([identifierHash(identifier), ipHash(clientIpFrom(req))]);
+  const intent = parsed.data.intent;
+  const [limit, ipLimit] = await Promise.all([
+    limitKeyedSharedStrict(`reset-${intent}:${identH}`, intent === "request" ? 3 : 8, 3_600_000),
+    limitKeyedSharedStrict(`reset-${intent}-ip:${ipH ?? "unknown"}`, ipH ? 20 : 100, 3_600_000),
+  ]);
+  if (limit.unavailable || ipLimit.unavailable) return NextResponse.json({ error: "خدمة الاستعادة غير متاحة مؤقتاً" }, { status: 503 });
+  if (!limit.allowed || !ipLimit.allowed) return NextResponse.json({ error: "محاولات كثيرة — أعد المحاولة لاحقاً" }, { status: 429, headers: { "Retry-After": "3600" } });
+  // This is a deployment-wide capability, checked before looking up an account.
+  if (intent === "request" && !codeDeliveryAvailable("email") && !codeDeliveryAvailable("phone")) {
+    return NextResponse.json({ error: "استعادة كلمة المرور غير متاحة حالياً لأن إرسال رموز التحقق غير مفعّل." }, { status: 503 });
   }
-  const parsed = bodySchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" }, { status: 400 });
-  }
-  const { intent } = parsed.data;
-
-  // ===== طلب رمز استعادة =====
-  if (intent === "request") {
-    const identifier = (parsed.data.identifier ?? "").trim();
-    if (identifier.length < 3) return NextResponse.json(GENERIC);
-    const identH = await identifierHash(identifier);
-    // v3.4.6 — خلية مشتركة صارمة: تعطل الخلفية يرفض آمناً بلا سقف مفتوح
-    const limit = await limitKeyedSharedStrict(`reset-req:${identH}`, 3, 3_600_000);
-    if (limit.unavailable) {
-      return NextResponse.json(
-        { ...GENERIC },
-        { status: 503, headers: { "Retry-After": String(limit.retryAfterSec ?? 30) } }
-      );
-    }
-    if (!limit.allowed) {
-      await recordAuthAttempt({ req, kind: "reset", identifier, success: false, failReason: "rate-limited" });
-      return NextResponse.json({ ...GENERIC }, { status: 429 });
-    }
-
-    const user = await db.user.findFirst({
-      where: {
-        OR: [{ username: identifier.toLowerCase() }, { contact: identifier.replace(/[\s()-]/g, "") }],
-      },
-    });
-    if (!user || !user.contact) {
-      await recordAuthAttempt({ req, kind: "reset", identifier, success: false, failReason: "no-contact" });
-      return NextResponse.json({ ok: true, ...GENERIC }); // نفس الرد بلا تعداد
-    }
-    try {
-      await issueCode("password-reset", user.contact, user.contact, user.contactType === "phone" ? "phone" : "email");
-      await recordAuthAttempt({ req, kind: "reset", identifier, success: true, userId: user.id });
-      return NextResponse.json({ ok: true, hint: "أُرسل رمز الاستعادة إلى وسيلة التواصل الموثقة على الحساب" });
-    } catch {
-      // موفر SMS غير مهيأ — صادقون: نوضح بدل ادعاء النجاح
-      return NextResponse.json(
-        { error: "قناة إرسال الرموز غير مهيأة في هذا النشر — توثيق الربط في دليل الإعداد (docs/AUTH-SETUP.md)" },
-        { status: 503 }
-      );
-    }
-  }
-
-  // ===== تأكيد الاستعادة =====
-  const identifier = (parsed.data.identifier ?? "").trim();
-  const code = (parsed.data.code ?? "").trim();
+  const code = parsed.data.code ?? "";
   const newPassword = parsed.data.newPassword ?? "";
-  if (!identifier || code.length !== 6 || !newPassword) {
-    return NextResponse.json({ error: "بيانات الاستعادة ناقصة" }, { status: 400 });
+  if (intent === "confirm") {
+    if (!/^\d{6}$/.test(code) || !newPassword) return NextResponse.json({ error: "بيانات الاستعادة ناقصة" }, { status: 400 });
+    // Account-independent validation cannot become an account-existence oracle.
+    const policy = checkPasswordPolicy(newPassword);
+    if (!policy.ok) return NextResponse.json({ error: policy.error }, { status: 400 });
   }
-  const identH2 = await identifierHash(identifier);
-  // v3.4.6 — خلية مشتركة صارمة لتخمين رمز الاستعادة: العطل يرفض مغلقًا
-  const confirmLimit = await limitKeyedSharedStrict(`reset-confirm:${identH2}`, 8, 3_600_000);
-  if (confirmLimit.unavailable) {
-    return NextResponse.json(
-      { error: "خدمة العدّ المشترك غير متاحة مؤقتاً — أعد المحاولة بعد قليل (رفض آمن)" },
-      { status: 503, headers: { "Retry-After": String(confirmLimit.retryAfterSec ?? 30) } }
-    );
+  const user = await db.user.findFirst({ where: { OR: [{ username: identifier }, { contact: identifier }] } });
+  if (intent === "request") {
+    if (user?.contact && user.status !== "banned") {
+      try {
+        await issueCode("password-reset", user.contact, user.contact, user.contactType === "phone" ? "phone" : "email", user.id);
+        await recordAuthAttempt({ req, kind: "reset", identifier, success: true, userId: user.id });
+      } catch {
+        // Never reveal account presence or provider details to an unauthenticated caller.
+        console.warn("[auth] recovery delivery unavailable");
+      }
+    }
+    return NextResponse.json(GENERIC, { headers: { "Cache-Control": "private, no-store" } });
   }
-  if (!confirmLimit.allowed) {
-    return NextResponse.json({ error: "محاولات كثيرة — انتظر ساعة أو ابدأ طلب رمز من جديد" }, { status: 429 });
-  }
-
-  const user = await db.user.findFirst({
-    where: {
-      OR: [{ username: identifier.toLowerCase() }, { contact: identifier.replace(/[\s()-]/g, "") }],
-    },
-  });
-  if (!user) {
-    await recordAuthAttempt({ req, kind: "reset", identifier, success: false, failReason: "no-user" });
-    return NextResponse.json({ error: "لا يمكن التحقق من هذه البيانات — تأكد من الرمز والمعرف" }, { status: 403 });
-  }
-
-  const result = await verifyAndConsumeCode("password-reset", user.contact!, code);
-  if (!result.ok) {
-    await recordAuthAttempt({ req, kind: "reset", identifier, success: false, failReason: result.reason, userId: user.id });
-    return NextResponse.json({ error: "لا يمكن التحقق من هذه البيانات — تأكد من الرمز والمعرف" }, { status: 403 });
-  }
-
-  const policy = checkPasswordPolicy(newPassword, user.username ?? undefined);
-  if (!policy.ok) return NextResponse.json({ error: policy.error }, { status: 400 });
-
   const passwordHash = await hashPassword(newPassword);
-  await db.user.update({ where: { id: user.id }, data: { passwordHash } });
-  await revokeAllUserSessions(user.id); // كل الجلسات القديمة تموت فوراً
-  await writeAudit({ req, action: "auth-event", targetType: "user", targetId: user.id, meta: { event: "password-reset", ipMasked: undefined } });
-
-  const ip = clientIpFrom(req);
-  const ipH = await ipHash(ip);
-  const token = await createSessionForUser(user.id, ipH, req.headers.get("user-agent"));
-  await recordAuthAttempt({ req, kind: "reset", identifier, success: true, userId: user.id });
-  return setSessionCookie(NextResponse.json({ user: publicUser(user) }), token);
+  if (!user?.contact || user.status === "banned") return NextResponse.json(INVALID, { status: 403 });
+  let result;
+  try {
+    result = await verifyAndConsumeCode("password-reset", user.contact, code, user.id, async (tx) => {
+      const policy = checkPasswordPolicy(newPassword, user.username ?? undefined);
+      if (!policy.ok) throw new ResetPolicyError(policy.error);
+      const changed = await tx.user.updateMany({ where: { id: user.id, contact: user.contact, passwordHash: user.passwordHash, status: { not: "banned" } }, data: { passwordHash } });
+      if (changed.count !== 1) throw new Error("reset-state-changed");
+      await tx.userSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.verificationCode.updateMany({ where: { userId: user.id, purpose: "password-reset", consumedAt: null }, data: { consumedAt: new Date() } });
+    });
+  } catch (error) {
+    if (error instanceof ResetPolicyError) return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ error: "تعذر إتمام الاستعادة الآن — أعد المحاولة" }, { status: 503 });
+  }
+  if (!result.ok) return NextResponse.json(INVALID, { status: 403 });
+  await writeAudit({ req, action: "auth-event", targetType: "user", targetId: user.id, meta: { event: "password-reset" } });
+  // Reset proves the recovery channel, not an existing TOTP factor. Login handles MFA.
+  return clearSessionCookie(NextResponse.json({ ok: true, requiresLogin: true }));
 }
 
-// ===== تغيير كلمة المرور لمستخدم مسجل الدخول =====
+const changeSchema = z.object({ currentPassword: z.string().max(128).optional(), newPassword: z.string().min(1).max(128) });
 
-const changeSchema = z.object({
-  currentPassword: z.string().max(128).optional(),
-  newPassword: z.string().min(1).max(128),
-});
-
-/** تغيير كلمة المرور — يتطلب الحالية (حسابات Google بلا كلمة مرور تضبط أولى كلمة) */
 export async function PUT(req: NextRequest) {
   if (!sameOriginOk(req)) return csrfFail();
   const current = await currentUser(req);
   if (!current) return NextResponse.json({ error: "سجّل الدخول أولاً" }, { status: 401 });
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
-  }
-  const parsed = changeSchema.safeParse(body);
+  const limit = await limitKeyedSharedStrict(`password-change:${current.user.id}`, 8, 15 * 60_000);
+  if (limit.unavailable) return NextResponse.json({ error: "خدمة التحقق غير متاحة مؤقتاً" }, { status: 503 });
+  if (!limit.allowed) return NextResponse.json({ error: "محاولات كثيرة — أعد المحاولة لاحقاً" }, { status: 429 });
+  const parsed = changeSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
-
   const { user } = current;
-  if (user.passwordHash) {
-    const okCurrent = await verifyPassword(parsed.data.currentPassword ?? "", user.passwordHash);
-    if (!okCurrent) return NextResponse.json({ error: "كلمة المرور الحالية غير صحيحة" }, { status: 403 });
+  if (user.passwordHash && !await verifyPassword(parsed.data.currentPassword ?? "", user.passwordHash)) {
+    return NextResponse.json({ error: "كلمة المرور الحالية غير صحيحة" }, { status: 403 });
+  }
+  if (!user.passwordHash) {
+    const session = await db.userSession.findUnique({ where: { id: current.sessionId }, select: { createdAt: true } });
+    const freshAt = Math.max(session?.createdAt.getTime() ?? 0, current.mfaVerifiedAt?.getTime() ?? 0);
+    if (Date.now() - freshAt > 15 * 60_000) return NextResponse.json({ error: "أعد تسجيل الدخول عبر Google قبل ضبط كلمة مرور جديدة" }, { status: 403 });
   }
   const policy = checkPasswordPolicy(parsed.data.newPassword, user.username ?? undefined);
   if (!policy.ok) return NextResponse.json({ error: policy.error }, { status: 400 });
-
-  await db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(parsed.data.newPassword) } });
-  await revokeAllUserSessions(user.id);
-  const ip = clientIpFrom(req);
-  const ipH = await ipHash(ip);
-  const token = await createSessionForUser(user.id, ipH, req.headers.get("user-agent"));
+  const passwordHash = await hashPassword(parsed.data.newPassword);
+  await db.$transaction([
+    db.user.update({ where: { id: user.id }, data: { passwordHash } }),
+    db.userSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+    db.verificationCode.updateMany({ where: { userId: user.id, purpose: "password-reset", consumedAt: null }, data: { consumedAt: new Date() } }),
+  ]);
+  const token = await createSessionForUser(user.id, await ipHash(clientIpFrom(req)), req.headers.get("user-agent"), { mfaVerified: Boolean(current.mfaVerifiedAt) });
   await writeAudit({ req, actor: user, action: "auth-event", targetType: "user", targetId: user.id, meta: { event: "password-change" } });
-  return setSessionCookie(NextResponse.json({ user: publicUser({ ...user, passwordHash: "changed" } as typeof user) }), token);
+  return setSessionCookie(NextResponse.json({ user: publicUser({ ...user, passwordHash }) }), token);
 }

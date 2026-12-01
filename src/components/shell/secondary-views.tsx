@@ -40,8 +40,11 @@ export function TrackSection() {
       try {
         const raw = window.sessionStorage.getItem(TRACK_PREFILL_KEY);
         if (raw) {
-          setPrefill(JSON.parse(raw) as TrackPrefill);
           window.sessionStorage.removeItem(TRACK_PREFILL_KEY);
+          const value = JSON.parse(raw) as Partial<TrackPrefill>;
+          if (typeof value.reference === "string" && typeof value.accessCode === "string" && /^AB-[A-Z2-9]{6}$/i.test(value.reference) && /^[A-Z2-9]{4}-[A-Z2-9]{4}$/i.test(value.accessCode)) {
+            setPrefill({ reference: value.reference, accessCode: value.accessCode });
+          }
         }
       } catch {
         /* تجاهل */
@@ -106,7 +109,7 @@ export function TrackSection() {
         </div>
       )}
 
-      <BlackmailTrack />
+      <BlackmailTrack prefill={prefill} />
     </section>
   );
 }

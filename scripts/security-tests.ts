@@ -1,6 +1,7 @@
 /**
  * security-tests.ts — جناح التحقق الأمني الصارم لإصلاحات v3.3.6.
- * الاستخدام: bun scripts/security-tests.ts [base]
+ * الاستخدام: bun scripts/security-tests.ts [base] — على خادم وقاعدة اختبار مؤقتة حصراً؛
+ * ينشئ ويغير ويحذف سجلات اختبار، ولا يُشغّل على قاعدة الإنتاج.
  * تغطية سلبية: المفاتيح القديمة المعروفة تُرفض، ?key= مرفوض، بلا جلسة/بدور
  * خاطئ/بلا 2FA مرفوض، الوصول العابر للحسابات مرفوض، القفل بعد بدء المعالجة،
  * تخمين الرموز محدود المعدل، تخمين مفاتيح الإدارة محجوب.
@@ -13,7 +14,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { createSessionForUser, sameOriginOk } from "@/lib/auth/session";
 import { hashPassword } from "@/lib/auth/password";
 import { envKeyOk, authorizePanel } from "@/lib/auth/admin-auth";
-import { totpCode } from "@/lib/auth/totp";
+import { generateTotpSecret, totpCode } from "@/lib/auth/totp";
+import { encryptIp } from "@/lib/auth/ip";
 import { NextRequest } from "next/server";
 
 const BASE = process.argv[2] ?? "http://localhost:3000";
@@ -86,7 +88,7 @@ const LEGACY_SALT = process.env.BLACKMAIL_LEGACY_SALT ?? "";
 async function ensureUser(username: string, role: string, totp: boolean) {
   const existing = await db.user.findUnique({ where: { username } });
   if (existing) {
-    await db.user.update({ where: { id: existing.id }, data: { role, status: "active", totpEnabledAt: totp ? new Date() : null } });
+    await db.user.update({ where: { id: existing.id }, data: { role, status: "active", passwordHash: await hashPassword(SEC_PASS), totpEnabledAt: totp ? new Date() : null, totpLastCodeHash: null, totpFailCount: 0, totpLockUntil: null } });
     await db.userSession.updateMany({ where: { userId: existing.id, revokedAt: null }, data: { revokedAt: new Date() } });
     return existing.id;
   }
@@ -114,6 +116,8 @@ const qaTotpId = await ensureUser("qatotp", "admin", false);
 await db.user.update({ where: { id: qaTotpId }, data: { totpSecretEnc: null, totpFailCount: 0, totpLockUntil: null } });
 // حساب إيقاف MFA: جلستان — الإيقاف يبطل الأخرى ويخفض الحالية
 const qaDisableId = await ensureUser("qadisable", "moderator", true);
+const qaDisableSecret = generateTotpSecret();
+await db.user.update({ where: { id: qaDisableId }, data: { totpSecretEnc: await encryptIp(qaDisableSecret), totpLastCodeHash: null, totpFailCount: 0, totpLockUntil: null } });
 
 // الجلسة الإشرافية المؤهلة: مfaVerified خادمي — أُنشئت بضمان عامل ثانٍ منجز
 const adminTok = await createSessionForUser(adminId, null, "sec-test", { mfaVerified: true });
@@ -130,7 +134,7 @@ const staleCookie = `deraak_session=${staleTok}`;
 const badModCookie = `deraak_session=${badModTok}`;
 const plainCookie = `deraak_session=${plainTok}`;
 const qaAdminCookie = `deraak_session=${qaAdminTok}`;
-const qaTotpCookie = `deraak_session=${qaTotpTok}`;
+let qaTotpCookie = `deraak_session=${qaTotpTok}`;
 const qaDisableACookie = `deraak_session=${qaDisableA}`;
 const qaDisableBCookie = `deraak_session=${qaDisableB}`;
 check("تجهيز الجلسات: مشرف مؤهل / جلسة قديمة بلا ضمان / بلا 2FA / عادي / admin / تدفقات MFA", true);
@@ -261,14 +265,14 @@ console.log("\n— توافق الرموز: legacy وv2 —");
       messagesJson: "[]",
     },
   });
-  const r1 = await api(`/api/blackmail/track?ref=${legacyRow.reference}&code=${legacyCode}`, { ip: "10.9.3.1" });
+  const r1 = await api("/api/blackmail/track", { body: { ref: legacyRow.reference, code: legacyCode }, ip: "10.9.3.1" });
   check("تتبع بلاغ legacy (هاش قبل الترقية) → يعمل بعد الترقية", r1.res.status === 200 && r1.json?.kind === "report");
 
   const made = await api("/api/blackmail/report", {
     body: { category: "ابتزاز مالي", platform: "واتساب", description: "صف اختبار الإصدار الجديد v2 — يجب أن يُهاش بعنوان v2 ويبقى قابلاً للتتبع فوراً." },
     ip: "10.9.3.2",
   });
-  const r2 = await api(`/api/blackmail/track?ref=${made.json?.reference}&code=${encodeURIComponent(made.json?.accessCode ?? "")}`, { ip: "10.9.3.3" });
+  const r2 = await api("/api/blackmail/track", { body: { ref: made.json?.reference, code: made.json?.accessCode ?? "" }, ip: "10.9.3.3" });
   check("تتبع بلاغ v2 جديد → يعمل", r2.res.status === 200 && r2.json?.kind === "report");
 
   // ملكية الأدلة: مفتاح خزانة واحد لا يرى أدلة خزانة أخرى (بحث مزدوج يظل مقيداً بالمفتاح)
@@ -359,40 +363,55 @@ console.log("\n— التدقيق —");
   check("قرارات الإشراف وقفل الجهة مكتوبة في سجل التدقيق (admin-action)", audits > 0);
 }
 
-// ===== 9) تدفق MFA الشامل — تفعيل عبر جلسة كلمة مرور ثم الترقية بالإثبات =====
-console.log("\n— إيجابية: تفعيل MFA وترقية الجلسة بالإثبات —");
+// ===== 9) تدفق MFA الشامل — إثبات الدخول الأولي ثم تأكيد التفعيل =====
+console.log("\n— إيجابية: تفعيل MFA بعد إثبات كلمة المرور —");
 {
   const before = await api("/api/me/role", { cookie: qaTotpCookie, ip: "10.9.7.1" });
-  check("قبل التفعيل: جلسة كلمة مرور لحساب admin → canAdmin=false + needsTotpEnrollment=true", before.json?.canAdmin === false && before.json?.needsTotpEnrollment === true);
+  check("قبل التفعيل: جلسة كلمة مرور لحساب admin → authenticated=false + canAdmin=false", before.json?.authenticated === false && before.json?.canAdmin === false);
   const panelBefore = await api("/api/admin/verification", { cookie: qaTotpCookie, ip: "10.9.7.1b" });
   check("قبل التفعيل: اللوحة نفسها ترفض الجلسة → 401", panelBefore.res.status === 401);
 
-  const setup = await api("/api/auth/2fa/setup", { body: {}, cookie: qaTotpCookie, ip: "10.9.7.2" });
-  check("بدء التفعيل بجلسة قائمة → سر + otpauth", setup.res.status === 200 && !!setup.json?.secret);
+  const sessionOnly = await api("/api/auth/2fa/setup", { body: {}, cookie: qaTotpCookie, ip: "10.9.7.2" });
+  check("جلسة إشراف قديمة وحدها لا تبدأ التفعيل", sessionOnly.res.status === 401);
+  const primary = await api("/api/auth/login", { body: { identifier: "qatotp", password: SEC_PASS }, ip: "10.9.7.2" });
+  check("كلمة مرور صحيحة لحساب ملزم → تحدي إعداد دون جلسة مكتملة", primary.res.status === 200 && primary.json?.needsTotpSetup === true && !!primary.json?.setupToken);
+  const setupToken = primary.json?.setupToken;
+  const setup = await api("/api/auth/2fa/setup", { body: { setupToken }, ip: "10.9.7.2" });
+  check("بدء التفعيل بتحدي دخول حديث → سر + otpauth دون تجديد التحدي", setup.res.status === 200 && !!setup.json?.secret && setup.json?.setupToken === setupToken);
   const code = setup.json?.secret ? totpCode(setup.json.secret as string) : "";
-  const confirm = await api("/api/auth/2fa/confirm", { body: { code }, cookie: qaTotpCookie, ip: "10.9.7.3" });
+  const confirm = await api("/api/auth/2fa/confirm", { body: { setupToken, code }, ip: "10.9.7.3" });
   check("تأكيد برمز توتب صحيح → رموز احتياطية (تُعرض مرة واحدة)", confirm.res.status === 200 && (confirm.json?.backupCodes?.length ?? 0) === 8);
+  if (confirm.cookie) qaTotpCookie = confirm.cookie;
 
   const after = await api("/api/me/role", { cookie: qaTotpCookie, ip: "10.9.7.4" });
-  check("بعد التأكيد: الجلسة نفسها تُرقّى خادمياً بالإثبات → canAdmin=true", after.json?.canAdmin === true && after.json?.needsTotpEnrollment === false);
+  check("بعد التأكيد: الجلسة الجديدة تحمل إثبات MFA → canAdmin=true", after.json?.canAdmin === true && after.json?.needsTotpEnrollment === false);
   const panelAfter = await api("/api/admin/verification", { cookie: qaTotpCookie, ip: "10.9.7.5" });
-  check("بعد التأكيد: اللوحة تعمل بجلسة الجلسة نفسها → 200", panelAfter.res.status === 200);
+  check("بعد التأكيد: اللوحة تعمل بالجلسة الجديدة → 200", panelAfter.res.status === 200);
 
-  const denied = await api("/api/auth/2fa/confirm", { body: { code: "000000" }, cookie: qaTotpCookie, ip: "10.9.7.6" });
+  const denied = await api("/api/auth/2fa/confirm", { body: { setupToken, code: "000000" }, cookie: qaTotpCookie, ip: "10.9.7.6" });
   check("رمز خاطئ في التأكيد → مرفوض (الترقية بالإثبات حصراً)", denied.res.status === 401);
+
+  const ordinaryDenied = await api("/api/auth/2fa/setup", { body: {}, cookie: plainCookie, ip: "10.9.7.7" });
+  check("جلسة مستخدم عادي وحدها لا تكفي لتفعيل MFA", ordinaryDenied.res.status === 401);
+  const ordinarySetup = await api("/api/auth/2fa/setup", { body: { password: SEC_PASS }, cookie: plainCookie, ip: "10.9.7.7" });
+  check("التفعيل الاختياري يتطلب كلمة المرور الحالية ويعيد setupToken", ordinarySetup.res.status === 200 && !!ordinarySetup.json?.setupToken);
+  const ordinaryConfirmed = await api("/api/auth/2fa/confirm", { body: { setupToken: ordinarySetup.json?.setupToken, code: ordinarySetup.json?.secret ? totpCode(ordinarySetup.json.secret) : "000000" }, cookie: plainCookie, ip: "10.9.7.8" });
+  check("تأكيد التفعيل الاختياري يتطلب الإثبات الأولي مع رمز التطبيق", ordinaryConfirmed.res.status === 200 && ordinaryConfirmed.json?.backupCodes?.length === 8);
 }
 
 // ===== 10) إيقاف MFA — يبطل الجلسات الأخرى ويخفض الجلسة الحالية =====
 console.log("\n— إيقاف MFA وإسقاط الضمان —");
 {
-  const dis = await api("/api/auth/2fa/disable", { body: { password: SEC_PASS }, cookie: qaDisableACookie, ip: "10.9.8.1" });
-  check("إيقاف 2FA بكلمة المرور الصحيحة → 200", dis.res.status === 200 && dis.json?.disabled === true);
+  const passwordOnly = await api("/api/auth/2fa/disable", { body: { password: SEC_PASS }, cookie: qaDisableACookie, ip: "10.9.8.1" });
+  check("كلمة المرور الصحيحة وحدها لا توقف MFA", passwordOnly.res.status === 400);
+  const dis = await api("/api/auth/2fa/disable", { body: { password: SEC_PASS, code: totpCode(qaDisableSecret) }, cookie: qaDisableACookie, ip: "10.9.8.1" });
+  check("إيقاف 2FA بكلمة المرور والعامل الحالي → 200", dis.res.status === 200 && dis.json?.disabled === true);
 
   const other = await api("/api/me/role", { cookie: qaDisableBCookie, ip: "10.9.8.2" });
   check("الجلسة الأخرى أُبطلت فوراً → authenticated=false", other.json?.authenticated === false);
 
   const current = await api("/api/me/role", { cookie: qaDisableACookie, ip: "10.9.8.3" });
-  check("الجلسة الحالية تبقى مسجلاً لكن ضمان MFA سُقط → canAdmin=false + needsTotpEnrollment=true", current.json?.authenticated === true && current.json?.canAdmin === false && current.json?.needsTotpEnrollment === true);
+  check("المشرف بعد الإيقاف يعود إلى الدخول والإعداد → authenticated=false + canAdmin=false", current.json?.authenticated === false && current.json?.canAdmin === false);
 
   const panel = await api("/api/admin/verification", { cookie: qaDisableACookie, ip: "10.9.8.4" });
   check("اللوحة الإشرافية بعد الإيقاف ترفض حتى الجلسة الحالية → 401", panel.res.status === 401);

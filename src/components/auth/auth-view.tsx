@@ -43,6 +43,7 @@ export function AuthView() {
   const { navigate } = useShell();
   const [mode, setMode] = useState<Mode>("login");
   const [pending, setPending] = useState(false);
+  const [capabilities, setCapabilities] = useState({ google: false, passwordRecovery: false });
 
   // login
   const [identifier, setIdentifier] = useState("");
@@ -71,25 +72,64 @@ export function AuthView() {
   const [appealContact, setAppealContact] = useState("");
   const [appealMessage, setAppealMessage] = useState("");
 
+  useEffect(() => {
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      fetch("/api/auth/capabilities", { cache: "no-store" })
+        .then(async (response) => response.ok ? response.json() : null)
+        .then((value) => { if (alive && value) setCapabilities({ google: value.google === true, passwordRecovery: value.passwordRecovery === true }); })
+        .catch(() => undefined);
+      if (new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("mfa") === "1") {
+        setPending(true);
+        (async () => {
+          const response = await fetch("/api/auth/2fa/pending", { method: "POST" });
+          const outcome = await response.json();
+          if (!response.ok) throw new Error(outcome.error ?? "انتهت خطوة التحقق — سجّل الدخول من جديد");
+          if (!alive) return;
+          setMode("login");
+          if (outcome.needs2fa) setTwofa({ kind: "code", token: outcome.challengeToken });
+          else if (outcome.needsTotpSetup) {
+            const setupResponse = await fetch("/api/auth/2fa/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setupToken: outcome.setupToken }) });
+            const setup = await setupResponse.json();
+            if (!setupResponse.ok) throw new Error(setup.error ?? "تعذر بدء التحقق بخطوتين");
+            if (alive) setTwofa({ kind: "setup", token: outcome.setupToken, secret: setup.secret, otpauth: setup.otpauth, qr: setup.qrDataUrl, account: setup.account });
+          }
+          window.history.replaceState(null, "", "#auth");
+        })().catch((error) => { if (alive) toast.error(error instanceof Error ? error.message : "تعذر استكمال الدخول"); })
+          .finally(() => { if (alive) setPending(false); });
+      }
+    }, 0);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, []);
+
   // رسالة Google من الكولباك الفاشل (/#auth?google=...)
   useEffect(() => {
-    const m = window.location.hash.match(/google=([a-z-]+)/i);
-    if (m) {
-      const msgs: Record<string, string> = {
-        "not-configured": "تسجيل Google غير مهيأ على هذا النشر — راجع دليل الإعداد",
-        "user-cancel": "أُلغيت موافقة Google",
-        "invalid-flow": "انتهت صلاحية طلب الدخول — أعد المحاولة",
-        "invalid-state": "انتهت صلاحية طلب الدخول — أعد المحاولة",
-        "token-exchange": "تعذر إتمام الدخول مع Google — أعد المحاولة",
-        "invalid-token": "تعذر التحقق من هوية Google — أعد المحاولة",
-        nonce: "فشل التحقق الأمني من الجلسة — أعد المحاولة",
-        banned: "هذا الحساب غير متاح حالياً بعد مراجعة إشرافية — يمكنك تقديم اعتذار من هنا",
-        "rate-limited": "محاولات كثيرة — انتظر قليلاً ثم أعد المحاولة",
-      };
-      toast.error(msgs[m[1]] ?? "تعذر إتمام الدخول عبر Google");
-      window.location.hash = "#auth";
-      if (m[1] === "banned") setMode("appeal");
-    }
+    const timer = window.setTimeout(() => {
+      const m = window.location.hash.match(/google=([a-z-]+)/i);
+      if (m) {
+        if (m[1] === "separate-account") {
+          toast.info("تم الدخول بحساب Google مستقل. ربط الحسابات لا يتم تلقائياً، ويمكنك استخدام بيانات الدخول الأصلية للوصول إلى حسابك السابق.");
+          window.location.hash = "#auth";
+          return;
+        }
+        const msgs: Record<string, string> = {
+          "not-configured": "الدخول عبر Google غير متاح حالياً — استخدم معرفك وكلمة المرور",
+          "user-cancel": "أُلغيت موافقة Google",
+          "invalid-flow": "انتهت صلاحية طلب الدخول — أعد المحاولة",
+          "invalid-state": "انتهت صلاحية طلب الدخول — أعد المحاولة",
+          "token-exchange": "تعذر إتمام الدخول مع Google — أعد المحاولة",
+          "invalid-token": "تعذر التحقق من هوية Google — أعد المحاولة",
+          nonce: "فشل التحقق الأمني من الجلسة — أعد المحاولة",
+          banned: "هذا الحساب غير متاح حالياً بعد مراجعة إشرافية — يمكنك تقديم اعتذار من هنا",
+          "rate-limited": "محاولات كثيرة — انتظر قليلاً ثم أعد المحاولة",
+          "temporarily-unavailable": "تعذر إتمام الدخول الآن — أعد المحاولة بعد قليل",
+        };
+        toast.error(msgs[m[1]] ?? "تعذر إتمام الدخول عبر Google");
+        window.location.hash = "#auth";
+        if (m[1] === "banned") setMode("appeal");
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // مستخدم مسجل بالفعل؟ لوحة حالة مختصرة بدل النماذج
@@ -248,8 +288,12 @@ export function AuthView() {
           return;
         }
         await refresh();
-        toast.success("أُعيدت كلمة المرور ودخلتَ حسابك 🛡️");
-        navigate("settings");
+        setMode("login");
+        setResetStage("request");
+        setResetCode("");
+        setResetPassword("");
+        setPassword("");
+        toast.success("تم تغيير كلمة المرور — سجّل الدخول وأكمل التحقق بخطوتين إن كان مفعّلاً");
       }
     } finally {
       setPending(false);
@@ -279,21 +323,10 @@ export function AuthView() {
     }
   }
 
-  async function googleStart() {
+  function googleStart() {
+    if (!capabilities.google || pending) return;
     setPending(true);
-    try {
-      const res = await fetch("/api/auth/google/start", { redirect: "follow" });
-      if (!res.ok || !res.url?.includes("accounts.google.com")) {
-        const json = await res.json().catch(() => null);
-        toast.error(json?.message ?? json?.error ?? "تسجيل Google غير مهيأ على هذا النشر");
-        return;
-      }
-      window.location.href = res.url;
-    } catch {
-      toast.error("تعذر بدء الدخول عبر Google");
-    } finally {
-      setPending(false);
-    }
+    window.location.assign(new URL("/api/auth/google/start", window.location.origin).toString());
   }
 
   const tabs: Array<[Mode, string, typeof LogIn]> = [
@@ -503,7 +536,7 @@ export function AuthView() {
             <button
               type="button"
               onClick={googleStart}
-              disabled={pending}
+              disabled={pending || !capabilities.google}
               className="flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-primary/35 bg-background/70 font-extrabold text-foreground transition-all hover:border-primary/60 hover:bg-primary/8 disabled:opacity-60"
             >
               <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
@@ -512,7 +545,7 @@ export function AuthView() {
                 <path fill="#FBBC05" d="M5.84 14.09c-.22-.64-.35-1.32-.35-2.09s.13-1.45.35-2.09L2.18 7.07C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" />
                 <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53l-3.66 2.84C3.99 20.53 7.7 23 12 23z" />
               </svg>
-              الدخول عبر Google
+              {capabilities.google ? "الدخول عبر Google" : "الدخول عبر Google غير متاح حالياً"}
             </button>
             <p className="text-center text-[11px] leading-relaxed text-muted-foreground/60">
               الجلسة في كوكي HttpOnly آمن — لا رموز في متصفحك قابلة للقراءة البرمجية، والخروج يُبطلها على الخادم فوراً.
@@ -584,7 +617,7 @@ export function AuthView() {
             )}
             <button
               type="submit"
-              disabled={pending}
+              disabled={pending || (resetStage === "request" && !capabilities.passwordRecovery)}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary font-extrabold text-primary-foreground shadow-[0_8px_30px_-10px] shadow-primary/60 transition-all hover:bg-primary/90 disabled:opacity-60"
             >
               {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
@@ -596,7 +629,7 @@ export function AuthView() {
               </button>
             )}
             <p className="text-center text-[11px] leading-relaxed text-muted-foreground/60">
-              في بيئة العرض الحالية تُطبع رموز الاستعادة في سجل الخادم (لا يصلها بريد/رسالة حقيقية بعد) — ربط المزود الحقيقي موثق في دليل الإعداد.
+              {capabilities.passwordRecovery ? "يُرسل الرمز إلى وسيلة التواصل المسجلة. لا تشاركه مع أي شخص." : "استعادة كلمة المرور غير متاحة حالياً لأن خدمة إرسال رموز التحقق لم تُفعّل بعد."}
             </p>
           </form>
         )}

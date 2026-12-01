@@ -206,19 +206,24 @@ export function SecurityAdminView() {
 
   useEffect(() => {
     if (user ? (status !== "authed" || !isMod) : !isOwner || !roleLoaded) return;
-    void loadUsers();
+    const timer = setTimeout(() => void loadUsers().catch(() => setUsers([])), 200);
+    return () => clearTimeout(timer);
   }, [status, user, isOwner, roleLoaded, isMod, loadUsers]);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
     if (tab === "flags" && flags === null && isMod) void loadFlags();
     if (tab === "appeals" && appeals === null && isMod) void loadAppeals();
     if (tab === "audit" && audit === null && isMod) void loadAudit();
     if (tab === "ipbans" && ipBans === null && isMod) void loadIpBans();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [tab, flags, appeals, audit, ipBans, isMod, loadFlags, loadAppeals, loadAudit, loadIpBans]);
 
   const detailSeq = useRef(0); // تسلسل فتح التفاصيل — الرد الأقدم يُهمل
 
   async function openDetail(id: string) {
+    resetIpPanel();
     const seq = ++detailSeq.current;
     setBusy(true);
     try {
@@ -261,8 +266,11 @@ export function SecurityAdminView() {
 
   // التصفير عند: تغيير المستخدم المعروض، الإغلاق، تبديل التبويب، تغيّر الدور/انتهاء الجلسة
   useEffect(() => {
-    resetIpPanel();
-    if (detail?.user.id && isAdmin) void loadIpStatus(detail.user.id);
+    const timer = setTimeout(() => {
+      resetIpPanel();
+      if (detail?.user.id && isAdmin) void loadIpStatus(detail.user.id);
+    }, 0);
+    return () => { clearTimeout(timer); ipSeq.current++; };
   }, [detail?.user.id, detail === null, tab, isAdmin, status, serverRole, resetIpPanel, loadIpStatus]);
 
   // المسح التلقائي للعنوان المكشوف — العرض مؤقت ولا يبقى في الحالة أو التخزين
@@ -571,7 +579,7 @@ export function SecurityAdminView() {
             type="button"
             role="tab"
             aria-selected={tab === t}
-            onClick={() => setTab(t)}
+            onClick={() => { resetIpPanel(); setTab(t); }}
             className={`flex h-10 items-center justify-center gap-1.5 rounded-lg text-[11px] font-extrabold transition-all ${
               tab === t ? "bg-primary/15 text-primary ring-1 ring-primary/50" : "text-muted-foreground hover:text-foreground"
             }`}
@@ -639,7 +647,7 @@ export function SecurityAdminView() {
         <div className="mt-4 rounded-2xl border border-primary/35 bg-card/70 p-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-black text-foreground">{detail.user.name} <span dir="ltr" className="text-xs text-muted-foreground">@{detail.user.username}</span></p>
-            <button type="button" onClick={() => setDetail(null)} className="text-[11px] font-bold text-primary hover:text-amber-200">إغلاق</button>
+            <button type="button" onClick={() => { resetIpPanel(); setDetail(null); }} className="text-[11px] font-bold text-primary hover:text-amber-200">إغلاق</button>
           </div>
           <div className="mt-2 flex flex-wrap gap-2 text-[10px] font-bold">
             <span className={`rounded-full border px-2.5 py-1 ${STATUS_CLS[detail.user.status] ?? ""}`}>{STATUS_LABEL[detail.user.status] ?? detail.user.status}</span>

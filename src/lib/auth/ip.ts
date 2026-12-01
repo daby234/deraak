@@ -135,8 +135,8 @@ export async function getSecret(key: string, envVar: string, bytes: number): Pro
     return buf;
   }
   const value = randomBytes(bytes).toString("hex");
-  await db.serverSecret.upsert({ where: { key }, update: {}, create: { key, value } });
-  const buf = Buffer.from(value, "hex");
+  const stored = await db.serverSecret.upsert({ where: { key }, update: {}, create: { key, value } });
+  const buf = Buffer.from(stored.value, "hex");
   secrets.set(key, buf);
   return buf;
 }

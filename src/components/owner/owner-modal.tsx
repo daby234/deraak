@@ -11,52 +11,71 @@ import { CyberShieldLogo } from "@/components/shield-logo";
  * /owner حيث الإذن يتحقق خادمياً من جديد.
  */
 export function OwnerModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return open ? <OwnerModalForm onClose={onClose} /> : null;
+}
+
+// Mount a fresh form for each opening so credentials and challenges never survive closing.
+function OwnerModalForm({ onClose }: { onClose: () => void }) {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [code, setCode] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const requestRef = useRef<AbortController | null>(null);
+  const closeRef = useRef(onClose);
+
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
+  useEffect(() => { if (challengeToken) codeRef.current?.focus(); }, [challengeToken]);
 
   useEffect(() => {
-    if (!open) return;
-    setPassword("");
-    setShow(false);
-    setError(null);
-    setBusy(false);
     const t = setTimeout(() => inputRef.current?.focus(), 60);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") closeRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       clearTimeout(t);
+      requestRef.current?.abort();
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
-
-  if (!open) return null;
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy || !password) return;
+    if (busy || (challengeToken ? !code.trim() : !password)) return;
     setBusy(true);
     setError(null);
+    const controller = new AbortController();
+    requestRef.current = controller;
     try {
-      const res = await fetch("/api/owner/auth", {
+      const res = await fetch(challengeToken ? "/api/owner/2fa/verify" : "/api/owner/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify(challengeToken ? { challengeToken, code: code.trim() } : { password }),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+        cache: "no-store",
       });
-      if (res.ok) {
-        window.location.assign("/owner");
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; needs2fa?: boolean; challengeToken?: string; error?: string } | null;
+      if (controller.signal.aborted) return;
+      if (res.ok && data?.needs2fa && typeof data.challengeToken === "string") {
+        setChallengeToken(data.challengeToken);
+        setPassword("");
+        setShow(false);
+        setCode("");
         return;
       }
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (res.ok && data?.ok && !data.needs2fa) {
+        window.location.assign(new URL("/owner", window.location.origin).href);
+        return;
+      }
       setError(data?.error ?? "بيانات الدخول غير صحيحة");
     } catch {
-      setError("تعذر الاتصال — أعد المحاولة");
+      if (!controller.signal.aborted) setError("تعذر الاتصال — أعد المحاولة");
     } finally {
-      setBusy(false);
+      if (requestRef.current === controller) setBusy(false);
     }
   }
 
@@ -89,18 +108,24 @@ export function OwnerModal({ open, onClose }: { open: boolean; onClose: () => vo
 
         <h2 className="gold-text mt-4 text-xl font-black">بوابة المالك</h2>
         <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-          الدخول مقصور على صاحب المنصة — أدخل كلمة المرور الخاصة للمتابعة.
+          {challengeToken ? "أدخل الرمز الحالي من تطبيق المصادقة أو أحد رموزك الاحتياطية." : "الدخول مقصور على صاحب المنصة — أدخل كلمة المرور الخاصة للمتابعة."}
         </p>
 
         <form onSubmit={submit} className="mt-5 space-y-4">
-          <div className="relative">
+          {challengeToken ? (
+            <input ref={codeRef} value={code} onChange={(event) => setCode(event.target.value)}
+              type="text" dir="ltr" maxLength={12} autoComplete="one-time-code" spellCheck={false}
+              aria-label="رمز التحقق بخطوتين للمالك" placeholder="123456 أو رمز احتياطي"
+              className="h-12 w-full rounded-2xl border border-primary/35 bg-black/40 px-4 font-mono text-sm tracking-wider text-foreground focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/25" />
+          ) : <div className="relative">
             <input
               ref={inputRef}
               type={show ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               dir="ltr"
-              autoComplete="off"
+              autoComplete="current-password"
+              maxLength={256}
               spellCheck={false}
               enterKeyHint="go"
               aria-label="كلمة مرور المالك"
@@ -115,7 +140,7 @@ export function OwnerModal({ open, onClose }: { open: boolean; onClose: () => vo
             >
               {show ? <EyeOff className="size-4.5" aria-hidden /> : <Eye className="size-4.5" aria-hidden />}
             </button>
-          </div>
+          </div>}
 
           {error && (
             <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs font-bold leading-relaxed text-red-300">
@@ -125,7 +150,7 @@ export function OwnerModal({ open, onClose }: { open: boolean; onClose: () => vo
 
           <button
             type="submit"
-            disabled={busy || !password}
+            disabled={busy || (challengeToken ? !code.trim() : !password)}
             className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-primary/60 bg-primary/15 font-extrabold text-primary transition-all hover:bg-primary/25 disabled:opacity-50"
           >
             {busy ? (
@@ -134,9 +159,14 @@ export function OwnerModal({ open, onClose }: { open: boolean; onClose: () => vo
                 جارٍ التحقق…
               </>
             ) : (
-              "فتح البوابة"
+              challengeToken ? "تحقق وافتح البوابة" : "فتح البوابة"
             )}
           </button>
+          {challengeToken && <button type="button" disabled={busy}
+            onClick={() => { setChallengeToken(null); setCode(""); setError(null); }}
+            className="w-full text-xs text-muted-foreground underline underline-offset-4 disabled:opacity-50">
+            العودة إلى كلمة المرور
+          </button>}
         </form>
       </div>
     </div>

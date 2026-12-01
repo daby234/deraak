@@ -7,6 +7,7 @@ import { recordAuthAttempt } from "@/lib/auth/rate-limit";
 import { clientIpFrom, ipHash } from "@/lib/auth/ip";
 import { ipBanGuard } from "@/lib/auth/ipban";
 import { db } from "@/lib/db";
+import { clearPendingMfa } from "@/lib/auth/mfa-pending";
 
 export const runtime = "nodejs";
 
@@ -52,10 +53,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: v.error ?? "الرمز غير صحيح" }, { status: 401 });
   }
 
+  // Password/reset or factor changes made while the proof was in flight must
+  // invalidate the password step, even when this one-time factor was valid.
+  if (!await readTotpChallenge(parsed.data.challengeToken, "verify")) {
+    return NextResponse.json({ error: "تغيّرت بيانات الدخول — سجّل الدخول من جديد" }, { status: 401 });
+  }
+
   const ipH = await ipHash(clientIpFrom(req));
   // الجلسة تُصدر بعلامة mfaVerified خادمية حصراً بعد نجاح العامل الثاني فعلياً —
   // هذا المؤشر هو شرط كل صلاحية إشرافية (supervisorFrom) ولا يُضبط هنا إلا الآن.
   const token = await createSessionForUser(user.id, ipH, req.headers.get("user-agent"), { mfaVerified: true });
   await recordAuthAttempt({ req, kind: "login", identifier: user.username ?? user.contact ?? user.id, success: true });
-  return setSessionCookie(NextResponse.json({ user: publicUser(user), viaBackup: v.viaBackup ?? false }), token);
+  return clearPendingMfa(setSessionCookie(NextResponse.json({ user: publicUser(user), viaBackup: v.viaBackup ?? false }), token));
 }

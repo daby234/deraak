@@ -73,7 +73,7 @@ export async function GET(request: Request) {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (e) {
-    console.error("timeline GET:", e);
+    console.error("timeline GET:", e instanceof Error ? e.name : "unknown");
     return bad("تعذر جلب الخط الزمني", 500);
   }
 }
@@ -136,7 +136,7 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (e) {
-    console.error("timeline POST:", e);
+    console.error("timeline POST:", e instanceof Error ? e.name : "unknown");
     return bad("تعذر حفظ الحدث", 500);
   }
 }

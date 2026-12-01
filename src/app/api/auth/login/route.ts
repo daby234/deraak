@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { verifyPassword } from "@/lib/auth/password";
+import { verifyLoginPassword } from "@/lib/auth/password";
 import { findUserByIdentifier, publicUser } from "@/lib/auth/identity";
-import { createSessionForUser, setSessionCookie, sameOriginOk, csrfFail } from "@/lib/auth/session";
+import { createSessionForUser, setSessionCookie, sameOriginOk, csrfFail, clearSessionCookie } from "@/lib/auth/session";
 import { limitKeyedSharedStrict, recordAuthAttempt, identifierHash } from "@/lib/auth/rate-limit";
 import { clientIpFrom, ipHash } from "@/lib/auth/ip";
 import { ipBanGuard } from "@/lib/auth/ipban";
 import { issueTotpChallenge } from "@/lib/auth/totp-service";
+import { mfaRequirement } from "@/lib/auth/mfa-policy";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
   const identH = await identifierHash(parsed.data.identifier);
   // الفحص يحصي الفشلات المسجلة سابقاً فقط — النجاح الحالي لا يُحجب بنجاحه نفسه
   const priorFails = await db.loginAttempt.count({
-    where: { identifierHash: identH, success: false, createdAt: { gte: new Date(Date.now() - 15 * 60_000) } },
+    where: { identifierHash: identH, success: false, failReason: { not: "rate-limited" }, createdAt: { gte: new Date(Date.now() - 15 * 60_000) } },
   });
   if (priorFails >= 5) {
     await recordAuthAttempt({ req, kind: "login", identifier: parsed.data.identifier, success: false, failReason: "rate-limited" });
@@ -85,7 +86,7 @@ export async function POST(req: NextRequest) {
   }
 
   const user = await findUserByIdentifier(parsed.data.identifier);
-  const ok = user ? await verifyPassword(parsed.data.password, user.passwordHash ?? "") : false;
+  const ok = await verifyLoginPassword(parsed.data.password, user?.passwordHash);
   if (!user || !ok) {
     await recordAuthAttempt({ req, kind: "login", identifier: parsed.data.identifier, success: false, failReason: user ? "bad-password" : "no-user", userId: user?.id ?? null });
     return NextResponse.json(
@@ -107,13 +108,14 @@ export async function POST(req: NextRequest) {
 
   // ═══ v3.3.5 — التحقق بخطوتين إلزامي لحسابات الإشراف: لا جلسة بلا عامل ثانٍ ═══
   // بلا تفعيل بعد → تدفق تهيئة فوري (QR + تأكيد) ثم الجلسة؛ مفعّل → رمز تحدٍّ للرمز الثاني.
-  if (user.role === "moderator" || user.role === "admin") {
-    if (!user.totpEnabledAt) {
+  const mfa = mfaRequirement(user);
+  if (mfa) {
+    if (mfa === "setup") {
       const setupToken = await issueTotpChallenge(user.id, "setup");
-      return NextResponse.json({ needsTotpSetup: true, setupToken, user: publicUser(user) });
+      return clearSessionCookie(NextResponse.json({ needsTotpSetup: true, setupToken, user: publicUser(user) }));
     }
     const challengeToken = await issueTotpChallenge(user.id, "verify");
-    return NextResponse.json({ needs2fa: true, challengeToken, user: publicUser(user) });
+    return clearSessionCookie(NextResponse.json({ needs2fa: true, challengeToken, user: publicUser(user) }));
   }
 
   const token = await createSessionForUser(user.id, ipH, req.headers.get("user-agent"));

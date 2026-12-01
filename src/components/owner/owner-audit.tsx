@@ -49,33 +49,39 @@ export function OwnerAudit() {
   };
 
   const load = useCallback(
-    async (offset: number, append: boolean) => {
+    async (offset: number, append: boolean, signal?: AbortSignal) => {
       if (append) setLoadingMore(true);
       else setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/owner/audit?${query(offset)}`, { cache: "no-store" });
+        const res = await fetch(`/api/owner/audit?${query(offset)}`, { cache: "no-store", signal });
+        if (signal?.aborted) return;
         if (!res.ok) {
           setError(res.status === 401 ? "الجلسة غير صالحة — أعد الدخول عبر البوابة" : "تعذر جلب السجل");
           if (!append) setEvents(null);
           return;
         }
         const data = (await res.json()) as { events?: AuditEvent[]; total?: number; nextOffset?: number | null };
+        if (signal?.aborted) return;
         setEvents((prev) => (append ? [...(prev ?? []), ...(data.events ?? [])] : data.events ?? []));
         setTotal(data.total ?? 0);
         setNextOffset(data.nextOffset ?? null);
       } catch {
-        setError("تعذر الاتصال بالخادم — أعد المحاولة");
+        if (!signal?.aborted) setError("تعذر الاتصال بالخادم — أعد المحاولة");
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [action, okFilter]
   );
 
   useEffect(() => {
-    void load(0, false);
+    const controller = new AbortController();
+    const timer = setTimeout(() => { void load(0, false, controller.signal); }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [load]);
   if (loading) {
     return (

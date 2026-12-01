@@ -1,4 +1,4 @@
-name: GHOST AI verification
+name: DERAAK security and application verification
 on:
   push:
     branches:
@@ -12,10 +12,13 @@ on:
       - main
 permissions:
   contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     env:
       DATABASE_URL: file:./scratch.db
       NEXT_TELEMETRY_DISABLED: "1"
@@ -25,6 +28,9 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --legacy-peer-deps --include=dev
-      - run: node --test tests/gemini-pilot.test.mjs tests/agent-recovery.test.mjs
       - run: npm run db:generate
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run build

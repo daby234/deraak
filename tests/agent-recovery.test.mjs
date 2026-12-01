@@ -13,7 +13,7 @@ const { outputText, diagnostics } = ts.transpileModule(source, {
 assert.equal(diagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0);
 let providerCalls = 0;
 let providerReply = null;
-const module = { exports: {} };
+const compiledModule = { exports: {} };
 const stubs = {
   "@/lib/ai/zai": {
     chatJsonE: async () => { providerCalls++; return providerReply; },
@@ -26,9 +26,9 @@ new Function("require", "module", "exports", outputText)(
   (id) => {
     assert.ok(Object.hasOwn(stubs, id), "Unexpected import " + id);
     return stubs[id];
-  }, module, module.exports,
+  }, compiledModule, compiledModule.exports,
 );
-const { analyzeCyberCase } = module.exports;
+const { analyzeCyberCase } = compiledModule.exports;
 const first = "وصلتني رسالة تطلب رمز التحقق وتهدد بإغلاق حسابي. حلل التهديد وحدد درجة خطورته واشرح لي كيف أحمي حسابي.";
 const user = content => ({ role: "user", content });
 const agent = content => ({ role: "agent", content });

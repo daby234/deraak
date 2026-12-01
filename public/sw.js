@@ -5,7 +5,7 @@
  *   الأنيقة التي تتحقق تلقائياً كل 5 ثوانٍ وتعيد الفتح بمجرد عودة الخادم
  * - واجهات API وHMR تمر عبر الشبكة دائماً (بدون كاش)
  */
-const CACHE = "deraak-static-v371-victim-first";
+const CACHE = "deraak-static-v372-security-repair";
 const STATIC_PREFIXES = ["/_next/static/", "/icons/", "/manifest.json"];
 const PRECACHE = ["/offline.html"];
 
@@ -23,7 +23,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+      await Promise.all(keys.filter((k) => k.startsWith("deraak-static-") && k !== CACHE).map((k) => caches.delete(k)));
       await self.clients.claim();
     })()
   );
@@ -47,7 +47,12 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         try {
-          return await fetch(req, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+          const response = await fetch(req, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+          if (response.status >= 500) {
+            await response.body?.cancel();
+            throw new Error("Temporary server failure");
+          }
+          return response;
         } catch {
           const cache = await caches.open(CACHE);
           const offline = await cache.match("/offline.html");
@@ -72,11 +77,12 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(CACHE);
       const cached = await cache.match(req);
       const network = fetch(req)
-        .then((res) => {
-          if (res && res.ok) cache.put(req, res.clone());
+        .then(async (res) => {
+          if (res && res.ok) await cache.put(req, res.clone());
           return res;
         })
         .catch(() => cached ?? Response.error());
+      event.waitUntil(network.then(() => undefined));
       return cached ?? network;
     })()
   );

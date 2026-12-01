@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { currentUser, revokeSessionByToken, clearSessionCookie, sameOriginOk, csrfFail } from "@/lib/auth/session";
+import { revokeSessionByToken, clearSessionCookie, sameOriginOk, csrfFail } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 
@@ -7,6 +7,7 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   if (!sameOriginOk(req)) return csrfFail();
   const token = req.cookies.get("deraak_session")?.value ?? "";
-  if (token) await revokeSessionByToken(token);
+  try { if (token) await revokeSessionByToken(token); }
+  catch { return NextResponse.json({ error: "تعذر إبطال الجلسة الآن — أعد المحاولة" }, { status: 503 }); }
   return clearSessionCookie(NextResponse.json({ ok: true }));
 }

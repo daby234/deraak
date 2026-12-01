@@ -1,12 +1,13 @@
 import { PrismaClient } from '@prisma/client'
+import { protectPrivateData } from './private-data'
 
 const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined
+  privatePrisma: ReturnType<typeof protectPrivateData> | undefined
 }
 
 export const db =
-  globalForPrisma.prisma ??
+  globalForPrisma.privatePrisma ??
   // Never enable SQL query logging by default in a reporting application.
-  new PrismaClient()
+  protectPrivateData(new PrismaClient())
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db
+if (process.env.NODE_ENV !== 'production') globalForPrisma.privatePrisma = db

@@ -7,11 +7,13 @@ export const dynamic = "force-dynamic";
 
 async function logVisit(req: Request) {
   try {
+    let ref = "";
+    try { ref = new URL(req.headers.get("referer") ?? "").origin; } catch { /* No valid referrer. */ }
     const entry = JSON.stringify({
       t: new Date().toISOString(),
       host: req.headers.get("host") ?? "",
       ua: (req.headers.get("user-agent") ?? "").slice(0, 160),
-      ref: req.headers.get("referer") ?? "",
+      ref,
     });
     const logFile = resolveProjectFile(process.env.VISIT_LOG_FILE?.trim() || "visit-log.jsonl");
     await appendFile(logFile, entry + "\n", "utf8");
@@ -30,9 +32,9 @@ export async function GET(req: Request) {
   return NextResponse.json(
     {
       app: "deraak",
-      version: APP_VERSION_NUM, // v3.7.1 — من المصدر الواحد
-      buildTime: "2026-11-29T19:52:00Z",
-      changelog: "v3.7.1 — مساعد درعك الذكي هو المسار الأساسي لمساندة ضحايا الابتزاز والتهديد. توحيد مداخل الخدمات، والبلاغات والأدلة والمتابعة في الرئيسية، والأدوات المساندة في مكان واحد.",
+      version: APP_VERSION_NUM,
+      buildTime: "2026-12-01T14:53:42Z", // Release metadata, not the server's current time.
+      changelog: "v3.7.2 — تعزيز حماية الحسابات والمصادقة الثنائية، وتشفير البيانات الخاصة، وتحسين حفظ الأدلة واستعادة تأكيد البلاغ، وإصلاح فحص الروابط والتحديثات والواجهات.",
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );

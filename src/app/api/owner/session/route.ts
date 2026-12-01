@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   if (!owner) {
     return noStore(NextResponse.json({ ok: false }, { status: 401 }));
   }
-  return noStore(NextResponse.json({ ok: true, label: owner.label }));
+  return noStore(NextResponse.json({ ok: true, label: owner.label, mfaEnabled: owner.mfaEnabled }));
 }
 
 export async function POST() {

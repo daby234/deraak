@@ -216,6 +216,21 @@ model ForensicTimelineEvent {
 }
 
 // طلب مساندة سرّي — دعم إرشادي/أمني بلا بيانات تعريفية إلزامية
+// Encrypted, short-lived delivery receipts make anonymous retries safe. The
+// random request key is only stored as a hash. Expired rows retain a tombstone.
+model SubmissionReceipt {
+  keyHash     String   @id
+  kind        String
+  payloadHash String
+  reference   String?
+  receiptJson String?
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+  @@index([reference])
+}
+
 model AssistanceRequest {
   id           String   @id @default(cuid())
   reference    String   @unique
@@ -528,9 +543,16 @@ model OwnerAccount {
   id           String         @id @default(cuid())
   label        String         @default("المالك") // وصف للعرض داخل لوحة المالك فقط
   passwordHash String // argon2id — لا قيمة خام لهذا الحقل تُقرأ في أي مسار
+  // Opt-in: existing owners remain usable until they confirm their own factor.
+  totpSecretEnc String?
+  totpEnabledAt DateTime?
+  totpLastStep Int?
+  totpFailCount Int @default(0)
+  totpLockUntil DateTime?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
   sessions     OwnerSession[]
+  backupCodes  OwnerBackupCode[]
 
   @@index([createdAt])
 }
@@ -544,8 +566,20 @@ model OwnerSession {
   lastSeenAt DateTime     @default(now())
   expiresAt  DateTime // صلاحية مطلقة قصيرة (12 ساعة افتراضياً) — لا جلسات أبية
   revokedAt  DateTime? // إبطال صريح: خروج أو تغيير كلمة مرور أو استعادة
+  mfaVerifiedAt DateTime?
   ipHash     String? // بصمة HMAC لعنوان إنشاء الجلسة — للتحقيق الأمني فقط
   userAgent  String? // وصف المتصفح المختصر
+
+  @@index([ownerId])
+}
+
+model OwnerBackupCode {
+  id        String @id @default(cuid())
+  ownerId   String
+  owner     OwnerAccount @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  codeHash  String @unique
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
 
   @@index([ownerId])
 }

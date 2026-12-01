@@ -35,6 +35,7 @@ import { useShell } from "@/components/shell/shell-context";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { addStoredCred } from "@/lib/blackmail/my-reports";
+import { clearSubmissionAttempt, EXPIRED_SUBMISSION_GUIDANCE, submissionAttempt, type SubmissionAttempt } from "@/lib/blackmail/submission-key";
 import {
   ACCOUNTS_OPTIONS,
   acceptsFreeText,
@@ -178,6 +179,8 @@ export function AssistantSection() {
   const [consentReferral, setConsentReferral] = useState(false);
   const [submitted, setSubmitted] = useState<SubmittedInfo | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [expiredReportAttempt, setExpiredReportAttempt] = useState(false);
+  const reportAttemptRef = useRef<SubmissionAttempt | null>(null);
   const [savedExists, setSavedExists] = useState(false);
   const [assessment, setAssessment] = useState<Assessment | null>(null);
   const [planSteps, setPlanSteps] = useState<PlanStep[]>([]);
@@ -229,9 +232,13 @@ export function AssistantSection() {
       setConsentStorage(false);
       setConsentReferral(false);
       setSubmitted(null);
+      setSavedExists(false);
+      reportAttemptRef.current = null;
+      clearSubmissionAttempt("assistant");
+      setExpiredReportAttempt(false);
       setAssessment(null);
       setPlanSteps([]);
-      window.localStorage.removeItem(SESSION_KEY);
+      try { window.localStorage.removeItem(SESSION_KEY); } catch { /* Storage-blocked browsers still support a new conversation. */ }
       if (withGreeting) {
         sayQueue(GREETING_LINES);
       }
@@ -241,20 +248,26 @@ export function AssistantSection() {
 
   // الإقلاع: بحث عن جلسة محفوظة محلياً — استئناف أو بداية جديدة
   useEffect(() => {
-    let saved: SavedSession | null = null;
-    try {
-      const raw = window.localStorage.getItem(SESSION_KEY);
-      if (raw) saved = JSON.parse(raw) as SavedSession;
-    } catch {
-      /* تخزين محجوب */
-    }
-    if (saved && saved.messages?.length && saved.phase !== "done" && !saved.submitted) {
-      setSavedExists(true);
-    }
-    sayQueue(GREETING_LINES);
-    setHydrated(true);
-    return clearTimers;
-  }, [sayQueue, clearTimers]);
+    const timer = window.setTimeout(() => {
+      let saved: SavedSession | null = null;
+      try {
+        const raw = window.localStorage.getItem(SESSION_KEY);
+        if (raw) saved = JSON.parse(raw) as SavedSession;
+      } catch {
+        /* تخزين محجوب */
+      }
+      if (saved && saved.messages?.length && saved.phase !== "done" && !saved.submitted) {
+        setSavedExists(true);
+      }
+      sayQueue(GREETING_LINES);
+      setHydrated(true);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+    };
+  }, [sayQueue]);
 
   // استئناف جلسة محفوظة
   function resumeSession() {
@@ -266,6 +279,7 @@ export function AssistantSection() {
       /* تجاهل */
     }
     if (!saved) return;
+    clearTimers();
     setSavedExists(false);
     setPhase(saved.phase);
     setStepIdx(saved.stepIdx);
@@ -286,7 +300,8 @@ export function AssistantSection() {
 
   // حفظ الجلسة محلياً بعد كل تغيّر (إيقاف/استئناف على الجهاز حصراً)
   useEffect(() => {
-    if (!hydrated) return;
+    // Leave the previous session intact until its owner chooses resume or a new conversation.
+    if (!hydrated || savedExists) return;
     const payload: SavedSession = {
       phase,
       stepIdx,
@@ -304,7 +319,7 @@ export function AssistantSection() {
     } catch {
       /* تخزين محجوب */
     }
-  }, [hydrated, phase, stepIdx, answers, notes, messages, checked, consentStorage, consentReferral, draft, submitted]);
+  }, [hydrated, savedExists, phase, stepIdx, answers, notes, messages, checked, consentStorage, consentReferral, draft, submitted]);
 
   // تمرير تلقائي لآخر الرسائل — داخل حاوية الدردشة حصراً (لا يزاحم تمرير الصفحة)
   useEffect(() => {
@@ -493,11 +508,12 @@ export function AssistantSection() {
       toast.error("الوصف قصير جداً — 20 حرفاً على الأقل ليستطيع المراجع فهم الحالة");
       return;
     }
-    if (draft.contactPref !== "none" && !draft.contactValue.trim()) {
+    if ((draft.contactPref === "email" || draft.contactPref === "messenger") && !draft.contactValue.trim()) {
       toast.error("اخترت قناة تواصل — اكتب عنوانها أو غيّر الاختيار إلى «بدون تواصل»");
       return;
     }
     setSubmitting(true);
+    setExpiredReportAttempt(false);
     try {
       const assistantSummary = JSON.stringify({
         incidentType: answers.incidentType ?? null,
@@ -509,25 +525,34 @@ export function AssistantSection() {
         helpWant: answers.helpWant ?? null,
         notes,
       });
+      const payload = {
+        category: draft.category,
+        platform: draft.platform,
+        description: draft.description.trim(),
+        suspectHint: draft.suspectHint.trim(),
+        incidentDate: draft.incidentDate || undefined,
+        contactPref: draft.contactPref,
+        contactValue: draft.contactPref === "none" || draft.contactPref === "inapp" ? undefined : draft.contactValue.trim() || undefined,
+        source: "assistant",
+        consentReferral,
+        assistantJson: assistantSummary,
+      };
+      const attempt = await submissionAttempt(payload, reportAttemptRef.current, "assistant");
+      reportAttemptRef.current = attempt;
       const res = await fetch("/api/blackmail/report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          category: draft.category,
-          platform: draft.platform,
-          description: draft.description.trim(),
-          suspectHint: draft.suspectHint.trim(),
-          incidentDate: draft.incidentDate || undefined,
-          contactPref: draft.contactPref,
-          contactValue: draft.contactValue.trim() || undefined,
-          source: "assistant",
-          consentReferral,
-          assistantJson: assistantSummary,
-        }),
+        body: JSON.stringify({ ...payload, idempotencyKey: attempt.idempotencyKey }),
+        signal: AbortSignal.timeout(30_000),
+        cache: "no-store",
       });
       const json = await res.json().catch(() => null);
+      if (res.status === 410) {
+        setExpiredReportAttempt(true);
+        return;
+      }
       if (!res.ok || !json?.reference || !json?.accessCode) {
-        toast.error(json?.error ?? "تعذر حفظ البلاغ الآن — أعد المحاولة");
+        toast.error(json?.error ?? json?.note ?? "لم يكتمل إيصال البلاغ — أعد المحاولة بنفس المسودة");
         return;
       }
       setSubmitted({ reference: json.reference, accessCode: json.accessCode, deletionPin: json.deletionPin ?? "" });
@@ -741,7 +766,7 @@ export function AssistantSection() {
             </button>
             <button
               type="button"
-              onClick={() => setSavedExists(false)}
+              onClick={() => resetAll(true)}
               className="rounded-lg border border-border px-3.5 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground"
             >
               بداية جديدة
@@ -1096,7 +1121,7 @@ export function AssistantSection() {
                       <option value="inapp">رسالة داخل المنصة</option>
                     </select>
                   </label>
-                  {draft.contactPref !== "none" && (
+                  {(draft.contactPref === "email" || draft.contactPref === "messenger") && (
                     <label className="block">
                       <span className="mb-1 block text-[11px] font-black text-foreground/80">عنوان القناة</span>
                       <input
@@ -1138,6 +1163,23 @@ export function AssistantSection() {
                 </div>
               </div>
 
+              {expiredReportAttempt && (
+                <div role="alert" className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200">
+                  <p>{EXPIRED_SUBMISSION_GUIDANCE}</p>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    className="mt-3 rounded-lg border border-amber-400/40 px-3 py-2 font-bold hover:bg-amber-500/10 disabled:opacity-45"
+                    onClick={() => {
+                      clearSubmissionAttempt("assistant");
+                      reportAttemptRef.current = null;
+                      setExpiredReportAttempt(false);
+                    }}
+                  >
+                    بدء بلاغ جديد بهذه البيانات
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={submitReport}

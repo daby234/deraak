@@ -38,7 +38,6 @@ export function PhantomHome({ serverReady, serverFailed }: { serverReady: boolea
   return (
     <div className="phantom-home" dir="ltr">
       <section className="phantom-hero" aria-label="DERAAK PHANTOM ELITE">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/phantom-emblem.webp" width={200} height={183} alt="DERAAK" fetchPriority="high" />
       </section>
       <section className="phantom-status" aria-label="حالة المنصة">

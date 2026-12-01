@@ -83,12 +83,13 @@ export function ReportsSection() {
 
   // استقبال الرابط المحوّل من تقرير الفحص الشامل (زر «إبلاغ عن هذا الرابط»)
   useEffect(() => {
+    const timer = setTimeout(() => {
     try {
       const raw = sessionStorage.getItem("deraak-report-prefill");
       if (!raw) return;
       sessionStorage.removeItem("deraak-report-prefill");
       const prefill = JSON.parse(raw) as { kind?: ScanKind; value?: string };
-      if (prefill.kind) setKind(prefill.kind);
+      if (prefill.kind && ["url", "phone", "message"].includes(prefill.kind)) setKind(prefill.kind);
       if (prefill.value) {
         setValue(prefill.value);
         toast.info("الرابط منقول لنموذج البلاغ — أكمل التفاصيل وأرسل");
@@ -96,6 +97,8 @@ export function ReportsSection() {
     } catch {
       /* تجاهل */
     }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   // فتح بلاغ بالمعرّف قادم من الرئيسية — توسيع + تمرير إليه + إبراز مؤقت

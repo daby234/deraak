@@ -19,7 +19,13 @@ const BOTVRIJ_DOMAINS_URL = "https://www.botvrij.eu/data/ioclist.domain";
 const PHISHING_FEED_TTL = 6 * 60 * 60 * 1000; // 6 ساعات
 const MALWARE_FEED_TTL = 12 * 60 * 60 * 1000; // 12 ساعة
 const RDAP_TTL = 24 * 60 * 60 * 1000; // 24 ساعة لكل نطاق
+// Shared feed refreshes keep their own timeout; one caller cannot cancel all readers.
 const FETCH_TIMEOUT = 20_000;
+function lookupSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
+  signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
 
 export interface FeedMeta {
   id: string;
@@ -166,8 +172,9 @@ function directRdapUrls(domain: string): string[] {
 }
 
 export async function getDomainRdapInfo(
-  domain: string
+  domain: string, signal?: AbortSignal
 ): Promise<{ info: RdapInfo | null; error?: string }> {
+  signal?.throwIfAborted();
   const hit = rdapCache.get(domain);
   if (hit && Date.now() - hit.at < RDAP_TTL) {
     return { info: hit.info, error: hit.error };
@@ -205,7 +212,7 @@ export async function getDomainRdapInfo(
     try {
       const res = await fetch(u, {
         headers: { Accept: "application/rdap+json", "User-Agent": "DeraakScanner/1.2" },
-        signal: AbortSignal.timeout(8000),
+        signal: lookupSignal(8000, signal),
         redirect: "follow",
       });
       const info = await parseRdap(res);
@@ -216,6 +223,7 @@ export async function getDomainRdapInfo(
       lastError = "لا توجد بيانات تسجيل في استجابة RDAP";
       break; // استجابة صالحة لكن بلا بيانات — لا داعي للمصدر التالي
     } catch (e) {
+      signal?.throwIfAborted();
       lastError = e instanceof Error ? e.message : "خطأ";
       if (lastError === "NO_REGISTRATION") {
         const out = { info: null, error: "النطاق غير مسجل أو بلا بيانات RDAP" };
@@ -311,10 +319,10 @@ interface OtxGeneralResponse {
   };
 }
 
-async function otxGeneral(endpoint: string): Promise<OtxInfo> {
+async function otxGeneral(endpoint: string, signal?: AbortSignal): Promise<OtxInfo> {
   const res = await fetch(`https://otx.alienvault.com/api/v1/indicators/${endpoint}/general`, {
     headers: { "User-Agent": "DeraakScanner/1.3" },
-    signal: AbortSignal.timeout(10_000),
+    signal: lookupSignal(10_000, signal),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = (await res.json()) as OtxGeneralResponse;
@@ -355,8 +363,9 @@ export interface OtxLookupResult {
 
 export async function otxLookup(
   url: string,
-  host: string
+  host: string, signal?: AbortSignal
 ): Promise<OtxLookupResult> {
+  signal?.throwIfAborted();
   const cacheKey = `${host}|${url}`;
   const hit = otxCache.get(cacheKey);
   if (hit && Date.now() - hit.at < OTX_TTL) {
@@ -365,9 +374,10 @@ export async function otxLookup(
   try {
     // مؤشر الرابط الكامل + مؤشر المضيف بالتوازي — كلاهما مجاني بدون مفتاح
     const [uRes, hRes] = await Promise.allSettled([
-      otxGeneral(`url/${encodeURIComponent(url)}`),
-      otxGeneral(`hostname/${host}`),
+      otxGeneral(`url/${encodeURIComponent(url)}`, signal),
+      otxGeneral(`hostname/${host}`, signal),
     ]);
+    signal?.throwIfAborted();
     if (uRes.status === "rejected" && hRes.status === "rejected") {
       throw new Error(uRes.reason instanceof Error ? uRes.reason.message : "فشل الاتصال");
     }
@@ -384,6 +394,7 @@ export async function otxLookup(
     otxCache.set(cacheKey, { result, at: Date.now() });
     return result;
   } catch (e) {
+    signal?.throwIfAborted();
     const result: OtxLookupResult = {
       url: null,
       host: null,
@@ -401,8 +412,9 @@ export interface GsbMatch {
 }
 
 export async function gsbLookup(
-  url: string
+  url: string, signal?: AbortSignal
 ): Promise<{ matches: GsbMatch[] | null; available: boolean; error?: string }> {
+  signal?.throwIfAborted();
   const key = process.env.GSB_API_KEY;
   if (!key) return { matches: null, available: false };
   try {
@@ -418,20 +430,22 @@ export async function gsbLookup(
           threatEntries: [{ url }],
         },
       }),
-      signal: AbortSignal.timeout(6000),
+      signal: lookupSignal(6000, signal),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = (await res.json()) as { matches?: Array<{ threatType: string; platformType: string }> };
     return { matches: json.matches ?? [], available: true };
   } catch (e) {
+    signal?.throwIfAborted();
     return { matches: null, available: true, error: e instanceof Error ? e.message : "خطأ" };
   }
 }
 
 // ---------- URLhaus (اختياري بمفتاح) ----------
 export async function urlhausLookup(
-  url: string
+  url: string, signal?: AbortSignal
 ): Promise<{ flagged: boolean | null; available: boolean; error?: string }> {
+  signal?.throwIfAborted();
   const key = process.env.URLHAUS_API_KEY;
   if (!key) return { flagged: null, available: false };
   try {
@@ -440,7 +454,7 @@ export async function urlhausLookup(
       method: "POST",
       headers: { Auth: key },
       body,
-      signal: AbortSignal.timeout(6000),
+      signal: lookupSignal(6000, signal),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = (await res.json()) as { query_status?: string; url_status?: string; threat?: string };
@@ -448,6 +462,7 @@ export async function urlhausLookup(
     if (json.query_status === "ok") return { flagged: json.url_status !== "clean", available: true };
     return { flagged: null, available: true, error: json.query_status };
   } catch (e) {
+    signal?.throwIfAborted();
     return { flagged: null, available: true, error: e instanceof Error ? e.message : "خطأ" };
   }
 }
