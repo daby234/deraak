@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import {
-  FALLBACK_VERIFIED_ACCOUNTS,
   type SocialPlatform,
   type VerifiedAccountPublic,
 } from "@/lib/social-verification";
@@ -51,21 +50,10 @@ export async function GET() {
     );
   } catch (err) {
     console.error("[verified-accounts] GET:", err);
-    // خطة احتياطية — نفس منهجية /api/analyze-message
-    const accounts: VerifiedAccountPublic[] = (
-      Object.keys(FALLBACK_VERIFIED_ACCOUNTS) as SocialPlatform[]
-    ).flatMap((platform) =>
-      FALLBACK_VERIFIED_ACCOUNTS[platform].map((username) => ({
-        platform,
-        username,
-        displayName: null,
-        source: "قائمة الاحتياط الافتراضية",
-        createdAt: "",
-      }))
-    );
+    // A hard-coded sample list cannot prove account verification on DB failure.
     return NextResponse.json(
-      { accounts, total: accounts.length, fallback: true },
-      { headers: { "Cache-Control": "no-store" } }
+      { error: "تعذر الوصول إلى دليل الحسابات حالياً؛ حاول مجدداً لاحقاً" },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
 }
