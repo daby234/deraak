@@ -149,7 +149,7 @@ export function parseSocialLink(rawUrl: string): SocialLinkInfo {
     platform = "tiktok";
     // الصيغة الرسمية: tiktok.com/@username — بعض الروابط تأتي بصيغة segments=["@username"]
     const candidate = last.startsWith("@") ? last.slice(1) : "";
-    if (candidate) {
+    if (candidate && segments.length === 1) {
       username = candidate;
     }
   } else if (host === "facebook.com" || host === "m.facebook.com" || host === "fb.com") {
