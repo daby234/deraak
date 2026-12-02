@@ -117,6 +117,7 @@ model BlackmailReport {
   contentHash   String? // v3.5.1 — بصمة هوية+محتوى لمنع التكرار الخادمي (لا عكسية، لا IP خام)
   deletionPinHash String? // HMAC-SHA256 لرمز الحذف الذاتي — الرمز نفسه يُعرض مرة واحدة ولا يُخزَّن نصاً. بلاغات ما قبل v3.1 بلا رمز (لا حذف ذاتي لها)
   authorityProcessingStartedAt DateTime? // بداية المعالجة الرسمية من workflow الجهة المختصة حصراً — تقفل الحذف الذاتي نهائياً ولا يزيلها أي مسؤول عادي
+  reporterIpEncrypted String? // AES-256-GCM; optional for older reports and unknown source IP; admin-only audited reveal
   ownerId     String? // مالك البلاغ — يُثبت من جلسة الخادم أو ربط مُتحقق (مرجع + رمز تتبع أو حذف) بموافقة صاحبه. null = مجهول
   owner       User?   @relation("blackmailOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   ownedAt     DateTime? // تاريخ ربط البلاغ بحساب مالكه

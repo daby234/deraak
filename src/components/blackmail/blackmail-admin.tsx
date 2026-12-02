@@ -52,6 +52,7 @@ interface SupportMessage {
 
 interface AbuseDetail {
   reference: string;
+  reporterIp: string | null;
   category: string;
   platform: string;
   description: string;
@@ -195,6 +196,11 @@ function AbuseReportCard({ summary }: { summary: AbuseSummary }) {
               <p className="whitespace-pre-wrap rounded-lg border border-border/60 bg-card/60 p-2.5 leading-relaxed text-foreground">
                 {detail.description}
               </p>
+              <div className="rounded-lg border border-border/60 bg-card/60 p-2.5">
+                <span className="font-bold text-muted-foreground">IP المبلّغ (للإدارة المخوّلة فقط): </span>
+                <span className="font-mono text-foreground" dir="ltr">{detail.reporterIp ?? "غير متاح"}</span>
+                <p className="mt-1 text-muted-foreground">عنوان اتصال الشبكة وليس إثباتًا لهوية الشخص أو الجهاز.</p>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <p className="text-muted-foreground">
                   المشتبه به:{" "}

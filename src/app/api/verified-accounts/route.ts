@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import {
   FALLBACK_VERIFIED_ACCOUNTS,
+  SOCIAL_PLATFORMS,
   type SocialPlatform,
   type VerifiedAccountPublic,
 } from "@/lib/social-verification";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
  *  - عند تعذر القاعدة → قائمة الاحتياط الثابتة (FALLBACK) حتى لا تنكسر الواجهة
  */
 
-const VALID_PLATFORMS: SocialPlatform[] = ["instagram", "twitter", "tiktok", "youtube"];
+const VALID_PLATFORMS: readonly SocialPlatform[] = SOCIAL_PLATFORMS;
 
 export async function GET() {
   try {
@@ -45,6 +46,21 @@ export async function GET() {
         createdAt: r.createdAt.toISOString(),
       }));
 
+    // Blend the curated baseline into existing installations, without touching
+    // database rows, seeding claims or trusting unverified user input.
+    const seen = new Set(accounts.map((a) => `${a.platform}:${a.username.toLowerCase()}`));
+    for (const platform of SOCIAL_PLATFORMS) {
+      for (const username of FALLBACK_VERIFIED_ACCOUNTS[platform]) {
+        const key = `${platform}:${username.toLowerCase()}`;
+        if (!seen.has(key)) {
+          accounts.push({
+            platform, username, displayName: null,
+            source: "دليل درعك الأساسي (ليس تحققًا مباشرًا)", createdAt: "",
+          });
+          seen.add(key);
+        }
+      }
+    }
     return NextResponse.json(
       { accounts, total: accounts.length },
       { headers: { "Cache-Control": "no-store" } }
@@ -59,7 +75,7 @@ export async function GET() {
         platform,
         username,
         displayName: null,
-        source: "قائمة الاحتياط الافتراضية",
+        source: "دليل درعك الأساسي (ليس تحققًا مباشرًا)",
         createdAt: "",
       }))
     );

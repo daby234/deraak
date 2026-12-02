@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { runPrivateDataStartup } from './private-data-startup.mjs';
+import { ensureReporterIpRollback } from './reporter-ip-migration-backup.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const keys = ['BLACKMAIL_SALT', 'IDENTIFIER_HASH_SECRET', 'DELETION_PIN_SECRET',
@@ -55,7 +56,7 @@ export function persistentConfig(env, expectedMount = '/data') {
 
 export async function startRailway({
   env = process.env, projectRoot = root, expectedMount = '/data', migrate = spawnSync,
-  maintain = runPrivateDataStartup, startServer = () => import('./start-server.mjs'),
+  maintain = runPrivateDataStartup, backupBeforeMigrate = ensureReporterIpRollback, startServer = () => import('./start-server.mjs'),
 } = {}) {
   if (!existsSync(join(projectRoot,'.next','standalone','server.js'))) throw new Error('Standalone build is missing.');
   const { created, config, secretsPath } = persistentConfig(env, expectedMount);
@@ -68,6 +69,8 @@ export async function startRailway({
   }
   if (env.RATE_LIMIT_BACKEND !== 'db') throw new Error('Shared DB rate limiter is required.');
   console.log(created ? '[deraak] Created private persistent keys for new database.' : '[deraak] Preserving original persistent keys.');
+  // Fail closed: preserve and validate a consistent SQLite snapshot BEFORE prisma migrate deploy.
+  await backupBeforeMigrate({ mount: expectedMount, databasePath: join(expectedMount, 'deraak.db') });
   const migration = migrate(process.execPath, [join(projectRoot,'node_modules','prisma','build','index.js'),'migrate','deploy'], { cwd:projectRoot, env, stdio:'inherit' });
   if (migration.error || migration.status !== 0) throw new Error('Database migration failed; server will not start.');
   // No application/database background work starts until maintenance completes.

@@ -5,6 +5,7 @@ import { redactForStorage, checkLogExpiryFrom } from "@/lib/checks/redact";
 import {
   analyzeMessage,
   FALLBACK_VERIFIED_ACCOUNTS,
+  SOCIAL_PLATFORMS,
   type SocialPlatform,
 } from "@/lib/social-verification";
 
@@ -30,12 +31,7 @@ const analyzeSchema = z.object({
 
 /** جلب الحسابات الرسمية من قاعدة بيانات درعك مع خطة احتياطية إن كان الجدول فارغاً */
 async function loadVerifiedByPlatform(): Promise<Record<SocialPlatform, string[]>> {
-  const result: Record<SocialPlatform, string[]> = {
-    instagram: [],
-    twitter: [],
-    tiktok: [],
-    youtube: [],
-  };
+  const result = Object.fromEntries(SOCIAL_PLATFORMS.map((p) => [p, [] as string[]])) as Record<SocialPlatform, string[]>;
   try {
     const rows = await db.verifiedAccount.findMany({
       select: { platform: true, username: true },
@@ -48,10 +44,15 @@ async function loadVerifiedByPlatform(): Promise<Record<SocialPlatform, string[]
   } catch {
     // تعذر الوصول لقاعدة البيانات — نستخدم القائمة الافتراضية
   }
-  // خطة احتياطية: منصة بلا حسابات مسجلة → نستخدم بيانات التهيئة الأولية
-  for (const platform of Object.keys(result) as SocialPlatform[]) {
-    if (result[platform].length === 0) {
-      result[platform] = FALLBACK_VERIFIED_ACCOUNTS[platform].map((u) => u.toLowerCase());
+  // Use the exact same merged directory as account search even where a
+  // platform already has older DB entries; otherwise the two tools disagree.
+  for (const platform of SOCIAL_PLATFORMS) {
+    const known = new Set(result[platform].map((u) => u.toLowerCase()));
+    for (const username of FALLBACK_VERIFIED_ACCOUNTS[platform]) {
+      if (!known.has(username.toLowerCase())) {
+        result[platform].push(username.toLowerCase());
+        known.add(username.toLowerCase());
+      }
     }
   }
   return result;
@@ -59,7 +60,9 @@ async function loadVerifiedByPlatform(): Promise<Record<SocialPlatform, string[]
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const raw = await request.text();
+    if (raw.length > 12000) return NextResponse.json({ error: "حجم الطلب كبير" }, { status: 413 });
+    const body = JSON.parse(raw);
     const parsed = analyzeSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

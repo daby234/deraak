@@ -65,6 +65,13 @@ export function clientIpFrom(req: Request | Headers): string {
   // يقبل Request الكامل (route handlers) أو Headers مجردة — Server Actions تقرأ
   // الترويسات عبر headers() من next/headers فتمررها مباشرة بلا كائن Request.
   const reqHeaders = req instanceof Headers ? req : req.headers;
+  // Explicit Railway-edge-only trust. Railway overwrites X-Real-IP at its
+  // public HTTP edge; this mode is ONLY safe while this environment contains
+  // trusted services and no bypassing TCP ingress. Keep off by default.
+  if (process.env.TRUST_RAILWAY_EDGE_IP === "1" && process.env.RAILWAY_ENVIRONMENT_ID) {
+    const edgeIp = reqHeaders.get("x-real-ip");
+    return edgeIp ? normalizeIp(edgeIp.trim()) : "unknown";
+  }
   const xff = reqHeaders.get("x-forwarded-for");
   const cidrList = (process.env.TRUSTED_PROXIES ?? "")
     .split(",")

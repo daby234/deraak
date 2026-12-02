@@ -45,14 +45,14 @@ function StatusBadge({ status }: { status: AccountVerdict["status"] }) {
     return (
       <span className="verified-badge shrink-0">
         <BadgeCheck className="size-3.5" aria-hidden />
-        ✓ حساب رسمي موثّق
+        ✓ مدرج بدليل درعك
       </span>
     );
   }
   return (
     <span className="unverified-badge shrink-0">
       <ShieldAlert className="size-3.5" aria-hidden />
-      ⚠️ حساب غير موثق
+      ⚠️ الهوية غير مؤكدة
     </span>
   );
 }
@@ -86,14 +86,14 @@ function LinkCard({ item, compact }: { item: AccountVerdict; compact?: boolean }
 
       {/* الرابط الأصلي — قابل للنقر كما في كود المستخدم */}
       <a
-        href={item.original_url}
+        href={/^(https?:\/\/|www\.)/i.test(item.original_url) ? (/^www\./i.test(item.original_url) ? "https://" + item.original_url : item.original_url) : "https://" + item.original_url}
         target="_blank"
         rel="noopener noreferrer"
         dir="ltr"
         className={`mt-2 flex items-center gap-1 break-all text-left font-semibold text-primary/80 underline decoration-primary/30 underline-offset-2 transition-colors hover:text-primary ${compact ? "text-[11px]" : "text-xs"}`}
         onClick={(e) => {
           // تحذير قبل فتح رابط مشبوه من حساب غير موثق
-          if (!item.isVerified && !window.confirm("هذا الحساب غير موثق — قد يكون الرابط خطيراً. هل تريد فتحه؟")) {
+          if (!item.isVerified && !window.confirm("لا يمكن تأكيد هوية هذا الحساب من دليل درعك. هل تريد فتحه؟")) {
             e.preventDefault();
           }
         }}

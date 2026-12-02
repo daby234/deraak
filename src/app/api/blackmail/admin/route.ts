@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { authorizePanel, auditActor, denyPanel, denyBlocked, noStore } from "@/lib/auth/admin-auth";
-import { writeAudit } from "@/lib/auth/audit";
+import { writeAudit, writeAuditStrict } from "@/lib/auth/audit";
+import { decryptIp } from "@/lib/auth/ip";
 
 /**
  * الواجهة الإدارية لبلاغات الابتزاز — للمالك/فريق المراجعة فقط.
@@ -44,9 +45,27 @@ export async function GET(req: NextRequest) {
   if (ref) {
     const r = await db.blackmailReport.findFirst({ where: { reference: ref } });
     if (!r) return noStore(NextResponse.json({ error: "لا بلاغ بهذا المرجع" }, { status: 404 }));
+    // An IP is sensitive evidence: only an owner or a 2FA-verified admin
+    // can reveal it. Moderators and transitional server keys cannot.
+    const canRevealIp = auth === "owner" ||
+      (typeof auth !== "string" && auth.user.role === "admin");
+    let reporterIp: string | null = null;
+    if (canRevealIp && r.reporterIpEncrypted) {
+      try {
+        await writeAuditStrict({
+          req, actor: auditActor(auth), action: "admin-action",
+          targetType: "blackmail-report", targetId: r.reference,
+          meta: { event: "reporter-ip-reveal", via: auth === "owner" ? "owner-session" : "admin-session" },
+        });
+        reporterIp = await decryptIp(r.reporterIpEncrypted);
+      } catch {
+        return noStore(NextResponse.json({ error: "تعذر تسجيل الاطلاع على عنوان IP" }, { status: 503 }));
+      }
+    }
     return noStore(NextResponse.json({
       report: {
         reference: r.reference,
+        reporterIp,
         category: r.category,
         platform: r.platform,
         description: r.description,

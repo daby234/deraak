@@ -114,7 +114,7 @@ function AccountCard({ account }: { account: VerifiedAccountPublic }) {
 
       <span className="verified-badge shrink-0">
         <BadgeCheck className="size-3.5" aria-hidden />
-        ✓ حساب رسمي موثّق
+        ✓ حساب مدرج في دليل درعك
       </span>
     </div>
   );
@@ -137,7 +137,7 @@ export function UserSearchSection() {
     return () => clearTimeout(t);
   }, [raw]);
 
-  const { data, isLoading } = useQuery<{
+  const { data, isLoading, isError } = useQuery<{
     accounts: VerifiedAccountPublic[];
     total: number;
   }>({
@@ -177,12 +177,11 @@ export function UserSearchSection() {
           <UserSearchIcon className="size-7 text-primary" aria-hidden />
         </span>
         <h2 className="mt-3 text-2xl font-black text-foreground sm:text-3xl">
-          البحث عن حساب رسمي
+          البحث في دليل الحسابات العالمية
         </h2>
         <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-          وصلك اسم حساب يدّعي أنه رسمي؟ اكتبه هنا — إن كان ضمن قاعدة الحسابات
-          الموثقة في درعك ستظهر بطاقته فوراً بالشارة الزرقاء، وإلا فستحصل على
-          تحذير قبل أي تعامل.
+          ابحث بالاسم أو المعرف في دليل درعك للحسابات المعروفة عالميًا. نتيجة الإدراج ليست تحققًا مباشرًا من المنصة،
+          وعدم العثور على حساب لا يعني أنه مزيف.
         </p>
       </div>
 
@@ -236,6 +235,11 @@ export function UserSearchSection() {
           </div>
         )}
 
+        {isError && (
+          <p className="rounded-xl border border-amber-500/30 p-3 text-sm text-amber-400">
+            تعذّر الاتصال بدليل الحسابات. يرجى إعادة المحاولة لاحقًا، ولا تعتمد على غياب النتيجة لإثبات انتحال.
+          </p>
+        )}
         {/* تأخير البحث الجاري — «جاري التحقق من المصدر...» بنفس روح الأصل */}
         {!isLoading && typing && (
           <div className="flex items-center justify-center gap-2 py-6 text-sm font-bold text-primary">
@@ -267,7 +271,7 @@ export function UserSearchSection() {
         )}
 
         {/* رسالة عدم العثور — من الكود الأصلي مع تعليل حقيقي */}
-        {!isLoading && !typing && hasQuery && !foundAny && (
+        {!isLoading && !isError && !typing && hasQuery && !foundAny && (
           <div className="no-result">
             <p className="no-result-title">
               ❌ لم يتم العثور على حساب رسمي باسم «

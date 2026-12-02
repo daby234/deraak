@@ -23,7 +23,7 @@ const SAMPLE_MESSAGE =
   "مبروك! فزت بجائزة أسبوعية 🎁 تابع حسابنا الرسمي https://www.instagram.com/netflix ثم راسلنا من حساب الجوائز https://instagram.com/netflix.gifts.win لتستلم جائزتك خلال 24 ساعة";
 
 /**
- * قسم «فاحص الحسابات الرسمية» — محرك أوسرة وورم.
+ * قسم «فاحص روابط الحسابات الاجتماعية» — محرك أوسرة وورم.
  * الإدخال هنا (صندوق النص + زر التحليل الكبير)، وعرض النتائج عبر
  * المكوّن المشترك MessageAnalyzer (وضع مُتحكَّم: النتائج تمرَّر من الأب)
  * — نفس عارض النتائج المستخدم داخل بلاغات المجتمع.
@@ -102,10 +102,9 @@ export function SocialVerifySection() {
           فاحص الحسابات الرسمية
         </h2>
         <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-          استلمت رسالة فيها رابط انستقرام أو إكس أو تيك توك أو يوتيوب؟ الصقها هنا
+          استلمت رسالة فيها رابط منصة اجتماعية مشهورة؟ الصقها هنا
           وسيخبرك محرك <span className="font-bold text-foreground">أوسرة وورم</span> فوراً:
-          هل الحساب <span className="font-bold text-emerald-400">رسمي موثق ✓</span> أم{" "}
-          <span className="font-bold text-amber-400">انتحال شخصية ⚠</span> — بقاعدة حسابات موثقة حقيقية في قاعدة بيانات درعك
+          هل الحساب مدرج في دليل درعك أم غير معروف؟ عدم الإدراج لا يثبت انتحال الشخصية أو خطورة الحساب. الإدراج ليس تحققًا مباشرًا من المنصة.
         </p>
       </div>
 
@@ -150,7 +149,7 @@ export function SocialVerifySection() {
 
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-muted-foreground">
-            📸 انستقرام · 🐦 إكس · 🎵 تيك توك · ▶️ يوتيوب — يدعم عدة روابط في رسالة واحدة
+            انستقرام · إكس · تيك توك · يوتيوب · فيسبوك · لينكدإن · سناب · تيليجرام · ريديت والمزيد
           </p>
           <Button
             onClick={handleAnalyze}
