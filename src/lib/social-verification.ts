@@ -93,10 +93,12 @@ export function extractSocialUrls(text: string): string[] {
 
   // المرحلة 2 — النطاقات المجردة للمنصات المدعومة فقط، شائعة في SMS/واتساب:
   // «instagram.com/fake.win لاستلام جائزتك» دون https://
+  // Require a true domain boundary. Without it, "evilinstagram.com/nasa"
+  // could be sliced into a trusted-looking "instagram.com/nasa".
   const bareRe =
-    /(?:m\.youtube\.com|youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|facebook\.com|fb\.com|linkedin\.com|snapchat\.com|t\.me|telegram\.me|reddit\.com|threads\.net|threads\.com|pinterest\.com|twitch\.tv)\/[^\s]+/gi;
+    /(^|[^a-z0-9_.@-])((?:m\.youtube\.com|youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|facebook\.com|fb\.com|linkedin\.com|snapchat\.com|t\.me|telegram\.me|reddit\.com|threads\.net|threads\.com|pinterest\.com|twitch\.tv)\/[^\s]+)/gi;
   while ((m = bareRe.exec(masked)) !== null) {
-    push(m[0]);
+    push(m[2]);
   }
 
   return urls.slice(0, 10);
