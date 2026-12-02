@@ -9,7 +9,7 @@
  *                       نمط scanner.ts النقي الذي لا يلمس قاعدة البيانات مباشرة)
  */
 
-import { scanMessage } from "@/lib/scanner";
+import { scanMessage, extractUrlsFromText } from "@/lib/scanner";
 
 export type SocialPlatform = "instagram" | "twitter" | "tiktok" | "youtube";
 
@@ -229,7 +229,7 @@ export function analyzeMessage(
   message: string,
   verifiedByPlatform: Record<SocialPlatform, string[]>
 ): MessageAnalysis {
-  const allUrls = extractSocialUrls(message);
+  const allUrls = [...new Set([...extractSocialUrls(message), ...extractUrlsFromText(message)])].slice(0, 10);
   const details: AccountVerdict[] = [];
   const otherUrls: string[] = [];
 
