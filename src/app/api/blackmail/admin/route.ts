@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { authorizePanel, auditActor, denyPanel, denyBlocked, noStore } from "@/lib/auth/admin-auth";
-import { writeAudit } from "@/lib/auth/audit";
+import { writeAudit, writeAuditStrict } from "@/lib/auth/audit";
 import { decryptIp } from "@/lib/auth/ip";
 
 /**
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
     let reporterIp: string | null = null;
     if (canRevealIp && r.reporterIpEncrypted) {
       try {
-        await writeAudit({
+        await writeAuditStrict({
           req, actor: auditActor(auth), action: "admin-action",
           targetType: "blackmail-report", targetId: r.reference,
           meta: { event: "reporter-ip-reveal", via: auth === "owner" ? "owner-session" : "admin-session" },

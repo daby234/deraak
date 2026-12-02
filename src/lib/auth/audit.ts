@@ -18,22 +18,28 @@ export interface AuditInput {
 }
 
 /** كتابة حدث تدقيق — meta تُقنَّع IP تلقائياً إن مرّ داخلها */
+/** Critical access events must fail closed if their audit record cannot be saved. */
+export async function writeAuditStrict(input: AuditInput): Promise<void> {
+  const ip = input.req ? clientIpFrom(input.req) : "unknown";
+  const [h, enc] = await Promise.all([ipHash(ip), encryptIp(ip)]);
+  await db.auditLog.create({
+    data: {
+      actorId: input.actor?.id ?? null,
+      actorRole: input.actor?.role ?? null,
+      action: input.action,
+      targetType: input.targetType ?? null,
+      targetId: input.targetId ?? null,
+      metaJson: JSON.stringify({ ...(input.meta ?? {}), ipMasked: maskIp(ip) }),
+      ipHash: h,
+      ipEnc: enc,
+    },
+  });
+}
+
+/** Best-effort auditing for ordinary operations (preserves existing behavior). */
 export async function writeAudit(input: AuditInput): Promise<void> {
   try {
-    const ip = input.req ? clientIpFrom(input.req) : "unknown";
-    const [h, enc] = await Promise.all([ipHash(ip), encryptIp(ip)]);
-    await db.auditLog.create({
-      data: {
-        actorId: input.actor?.id ?? null,
-        actorRole: input.actor?.role ?? null,
-        action: input.action,
-        targetType: input.targetType ?? null,
-        targetId: input.targetId ?? null,
-        metaJson: JSON.stringify({ ...(input.meta ?? {}), ipMasked: maskIp(ip) }),
-        ipHash: h,
-        ipEnc: enc,
-      },
-    });
+    await writeAuditStrict(input);
   } catch (err) {
     console.error("audit write failed:", err);
   }
