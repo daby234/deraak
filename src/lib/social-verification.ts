@@ -304,8 +304,10 @@ export function analyzeMessage(
   // The directory is curated, not a live platform verification API.
 
   if (details.length > 0 && unverified.length === 0) {
-    score = 5;
-    note = "جميع الحسابات مدرجة في دليل درعك؛ الإدراج لا يضمن سلامة الحساب أو الرسالة";
+    // A directory match cannot validate the entire message or guarantee
+    // that the person who sent a link controls that linked account.
+    score = 30;
+    note = "الحسابات مدرجة في دليل درعك، لكن هذا لا يثبت سلامة الرسالة أو مرسلها؛ تحقّق قبل التفاعل";
   } else if (unverified.length > 0) {
     // Lack of a directory match is NOT evidence of fraud or high threat.
     score = 30;
