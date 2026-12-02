@@ -69,9 +69,11 @@ export function extractSocialUrls(text: string): string[] {
   // Respect host boundaries: fakeinstagram.com is never instagram.com.
   // Mask protocol matches before collecting bare domains to avoid duplicates.
   const protocolRe = /(?:^|[^\p{L}\p{N}._@-])((?:https?:\/\/|www\.)[^\s<>"']+)/giu;
-  const masked = text.replace(protocolRe, (_match, prefix: string, candidate: string) => {
+  const masked = text.replace(protocolRe, (wholeMatch: string, candidate: string) => {
+    // replace callback arguments are (full match, capture 1, index, source)
+    // so candidate is capture 1, NOT the numeric match index.
     push(candidate);
-    return prefix + " ".repeat(candidate.length);
+    return " ".repeat(wholeMatch.length);
   });
   const bareRe = /(?:^|[^\p{L}\p{N}._@-])((?:m\.youtube\.com|youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com)\/[^\s<>"']+)/giu;
   let match: RegExpExecArray | null;
