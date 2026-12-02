@@ -23,6 +23,7 @@ model ThreatReport {
   reference   String?  @unique // مرجع عام مثل PB-4F7K2Q للبلاغات الجديدة — البلاغات القديمة بلا مرجع ولا رمز حذف
   deletionPinHash String? // HMAC-SHA256 لرمز الحذف الذاتي — الرمز نفسه يُعرض مرة واحدة ولا يُخزَّن نصاً
   authorityProcessingStartedAt DateTime? // بداية المعالجة الرسمية من workflow الجهة المختصة حصراً — تقفل الحذف الذاتي نهائياً
+  reporterIpEncrypted String? // AES-256-GCM; optional for older reports and unknown source IP; admin-only audited reveal
   ownerId     String? // مالك البلاغ — يُثبت من جلسة الخادم أو ربط مُتحقق (مرجع + رمز) بموافقة صاحبه. null = مجهول
   owner       User?   @relation("threatOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   ownedAt     DateTime? // تاريخ ربط البلاغ بحساب مالكه

@@ -6,7 +6,7 @@ import { generateDeletionPin, hashDeletionPin } from "@/lib/blackmail/pin";
 import { BLACKMAIL_CATEGORIES, BLACKMAIL_PLATFORMS } from "@/lib/blackmail/constants";
 import { localRiskAssessment, LEVEL_LABELS } from "@/lib/ai/engines";
 import { currentUser } from "@/lib/auth/session";
-import { getIP, ipHash } from "@/lib/auth/ip";
+import { getIP, ipHash, encryptIp } from "@/lib/auth/ip";
 import { ipBanGuard } from "@/lib/auth/ipban";
 import { randomBytes } from "node:crypto";
 import { readBoundedJson, RequestBodyError } from "@/lib/security/request-body";
@@ -50,6 +50,15 @@ export async function POST(request: NextRequest) {
   if (banReject) return banReject;
 
   const ip = getIP(request);
+  // Capture server-observed address for guest and signed-in reports alike.
+  // Never accept IPs from the JSON payload. Unknown addresses remain null.
+  let reporterIpEncrypted: string | null;
+  try {
+    reporterIpEncrypted = await encryptIp(ip);
+  } catch {
+    console.error("blackmail/report: unable to encrypt reporter IP");
+    return bad("تعذر إعداد البلاغ الآمن حاليًا", 503);
+  }
 
   let body: unknown;
   try {
@@ -191,6 +200,7 @@ export async function POST(request: NextRequest) {
         assistantJson: d.assistantJson?.trim() ? d.assistantJson.trim() : null,
         deletionPinHash,
         contentHash,
+        reporterIpEncrypted,
         ownerId: owner?.id ?? null,
         ownedAt: owner ? new Date() : null,
       },
