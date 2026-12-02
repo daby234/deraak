@@ -50,18 +50,18 @@ export const PLATFORM_META: Record<
  * تُستخدم للتهيئة الأولية لقاعدة البيانات وكخطة احتياط إن كان الجدول فارغاً.
  */
 export const FALLBACK_VERIFIED_ACCOUNTS: Record<SocialPlatform, string[]> = {
-  instagram: ["cristiano", "nike", "netflix"],
-  twitter: ["elonmusk", "google", "microsoft"],
-  tiktok: ["charlidamelio", "khaby.lame"],
-  youtube: ["MrBeast", "PewDiePie"],
-  facebook: [],
-  linkedin: [],
-  snapchat: [],
-  telegram: [],
-  reddit: [],
-  threads: [],
-  pinterest: [],
-  twitch: [],
+  instagram: ["cristiano", "nike", "netflix", "instagram", "nasa"],
+  twitter: ["elonmusk", "google", "microsoft", "NASA", "YouTube"],
+  tiktok: ["charlidamelio", "khaby.lame", "tiktok"],
+  youtube: ["MrBeast", "PewDiePie", "YouTube", "NASA"],
+  facebook: ["facebook", "netflix", "nasa"],
+  linkedin: ["microsoft", "google", "linkedin"],
+  snapchat: ["snapchat"],
+  telegram: ["telegram"],
+  reddit: ["reddit"],
+  threads: ["instagram"],
+  pinterest: ["pinterest"],
+  twitch: ["twitch"],
 };
 
 /* ------------------------------------------------------------------ */
@@ -136,19 +136,19 @@ export function parseSocialLink(rawUrl: string): SocialLinkInfo {
     platform = "instagram";
     // استبعاد روابط المنشورات والاستكشاف — ليست ملفات شخصية
     if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) {
-      username = decodeURIComponent(last);
+      username = last;
     }
   } else if (host === "twitter.com" || host === "x.com" || host.endsWith(".x.com")) {
     platform = "twitter";
     if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) {
-      username = decodeURIComponent(last);
+      username = last;
     }
   } else if (host === "tiktok.com" || host.endsWith(".tiktok.com")) {
     platform = "tiktok";
     // الصيغة الرسمية: tiktok.com/@username — بعض الروابط تأتي بصيغة segments=["@username"]
     const candidate = last.startsWith("@") ? last.slice(1) : "";
     if (candidate) {
-      username = decodeURIComponent(candidate);
+      username = candidate;
     }
   } else if (host === "facebook.com" || host === "m.facebook.com" || host === "fb.com") {
     platform = "facebook";
@@ -181,10 +181,10 @@ export function parseSocialLink(rawUrl: string): SocialLinkInfo {
       username = "";
     } else if (segments.length >= 2 && ["c", "user", "channel"].includes(segments[0].toLowerCase())) {
       // /c/name أو /user/name — قناة؛ أما /channel/UCxxxx فهي معرّف تقني نعرضه كما هو
-      username = decodeURIComponent(segments[1]);
+      username = segments[1];
     } else if (segments.length === 1 && last.startsWith("@")) {
       // المعرفات الحديثة: youtube.com/@handle
-      username = decodeURIComponent(last.slice(1));
+      username = last.slice(1);
     }
   }
 
