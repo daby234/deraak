@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { authorizePanel, auditActor, denyPanel, denyBlocked, noStore } from "@/lib/auth/admin-auth";
 import { writeAudit } from "@/lib/auth/audit";
+import { displayReportIp } from "@/lib/blackmail/report-ip";
 
 /**
  * الواجهة الإدارية لبلاغات الابتزاز — للمالك/فريق المراجعة فقط.
@@ -54,6 +55,9 @@ export async function GET(req: NextRequest) {
         incidentDate: r.incidentDate?.toISOString() ?? null,
         contactPref: r.contactPref,
         contactValue: r.contactValue ?? "",
+        reportIpMasked: displayReportIp(r),
+        reportIpAvailable: Boolean(r.reportIpEnc && r.reportIpExpiresAt && r.reportIpExpiresAt > new Date()),
+        reportIpRecordedAt: r.reportIpRecordedAt?.toISOString() ?? null,
         status: r.status,
         riskLevel: r.riskLevel ?? null,
         timeline: JSON.parse(r.timelineJson) as Array<{ at: string; label: string }>,
@@ -96,6 +100,8 @@ export async function GET(req: NextRequest) {
         contactPref: true,
         createdAt: true,
         messagesJson: true,
+        reportIpMasked: true,
+        reportIpExpiresAt: true,
       },
     }),
     db.blackmailReport.groupBy({ by: ["status"], _count: { _all: true } }),
@@ -120,6 +126,7 @@ export async function GET(req: NextRequest) {
       status: r.status,
       riskLevel: r.riskLevel ?? null,
       contactPref: r.contactPref,
+      reportIpMasked: displayReportIp(r),
       createdAt: r.createdAt.toISOString(),
       messageCount: (JSON.parse(r.messagesJson) as unknown[]).length,
     })),
