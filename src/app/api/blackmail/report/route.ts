@@ -7,6 +7,7 @@ import { BLACKMAIL_CATEGORIES, BLACKMAIL_PLATFORMS } from "@/lib/blackmail/const
 import { localRiskAssessment, LEVEL_LABELS } from "@/lib/ai/engines";
 import { currentUser } from "@/lib/auth/session";
 import { getIP, ipHash } from "@/lib/auth/ip";
+import { reportIpData } from "@/lib/blackmail/report-ip";
 import { ipBanGuard } from "@/lib/auth/ipban";
 import { randomBytes } from "node:crypto";
 import { readBoundedJson, RequestBodyError } from "@/lib/security/request-body";
@@ -154,6 +155,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const reportIp = await reportIpData(request);
     // المالك مستخرج من الجلسة قبل البصمة (v3.6.1) — أي معرف من العميل مُتجاهل
     const receipt = await saveSubmission(attempt, async (tx) => {
       // Legacy clients without a retry capability get only a safe duplicate
@@ -169,6 +171,7 @@ export async function POST(request: NextRequest) {
       data: {
         reference,
         accessHash: sha256Hex(accessCode),
+        ...reportIp,
         category: d.category,
         platform: d.platform,
         description: d.description,
