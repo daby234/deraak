@@ -44,10 +44,15 @@ async function loadVerifiedByPlatform(): Promise<Record<SocialPlatform, string[]
   } catch {
     // تعذر الوصول لقاعدة البيانات — نستخدم القائمة الافتراضية
   }
-  // خطة احتياطية: منصة بلا حسابات مسجلة → نستخدم بيانات التهيئة الأولية
-  for (const platform of Object.keys(result) as SocialPlatform[]) {
-    if (result[platform].length === 0) {
-      result[platform] = FALLBACK_VERIFIED_ACCOUNTS[platform].map((u) => u.toLowerCase());
+  // Use the exact same merged directory as account search even where a
+  // platform already has older DB entries; otherwise the two tools disagree.
+  for (const platform of SOCIAL_PLATFORMS) {
+    const known = new Set(result[platform].map((u) => u.toLowerCase()));
+    for (const username of FALLBACK_VERIFIED_ACCOUNTS[platform]) {
+      if (!known.has(username.toLowerCase())) {
+        result[platform].push(username.toLowerCase());
+        known.add(username.toLowerCase());
+      }
     }
   }
   return result;
