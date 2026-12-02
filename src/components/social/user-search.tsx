@@ -41,7 +41,7 @@ function normalize(v: string): string {
 }
 
 /** أسماء سريعة للتجربة — من الحسابات المسجلة فعلاً في القاعدة */
-const TRY_CHIPS = ["cristiano", "netflix", "nike", "elonmusk", "google", "MrBeast"];
+const TRY_CHIPS = ["nasa", "cristiano", "netflix", "nike", "mrbeast", "natgeo", "google"];
 
 /**
  * صورة الحساب الرمزية الحقيقية — ميزة «إظهار الصور» من الكود الأصلي (img 80px).
@@ -114,7 +114,7 @@ function AccountCard({ account }: { account: VerifiedAccountPublic }) {
 
       <span className="verified-badge shrink-0">
         <BadgeCheck className="size-3.5" aria-hidden />
-        ✓ مُدرج في دليل درعك
+        ✓ مُدرج كمرجع في دليل درعك
       </span>
     </div>
   );
@@ -137,14 +137,17 @@ export function UserSearchSection() {
     return () => clearTimeout(t);
   }, [raw]);
 
-  const { data, isLoading, isError } = useQuery<{
+  const { data, isLoading, isError, refetch } = useQuery<{
     accounts: VerifiedAccountPublic[];
     total: number;
+    verifiedDatabaseAvailable: boolean;
+    directoryOnly: boolean;
+    note: string;
   }>({
     queryKey: ["verified-accounts"],
     queryFn: async () => {
       const res = await fetch("/api/verified-accounts");
-      if (!res.ok) throw new Error("تعذر جلب قائمة الحسابات الموثقة");
+      if (!res.ok) throw new Error("تعذر جلب دليل الحسابات");
       return res.json();
     },
     staleTime: 60_000,
@@ -177,7 +180,7 @@ export function UserSearchSection() {
           <UserSearchIcon className="size-7 text-primary" aria-hidden />
         </span>
         <h2 className="mt-3 text-2xl font-black text-foreground sm:text-3xl">
-          البحث عن حساب رسمي
+          البحث في دليل الحسابات
         </h2>
         <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
           وصلك اسم حساب يدّعي أنه رسمي؟ اكتبه هنا — إن كان ضمن قاعدة الحسابات
@@ -230,14 +233,20 @@ export function UserSearchSection() {
       <div className="mt-4" aria-live="polite">
         {/* أول تحميل لقائمة الحسابات */}
         {isError && (
-          <p role="alert" className="rounded-lg border border-amber-500/30 p-4 text-sm text-amber-400">
-            تعذر تحميل دليل الحسابات؛ لا يمكن الجزم بحالة الحساب. حاول مجدداً لاحقاً.
+          <div role="alert" className="rounded-lg border border-amber-500/30 p-4 text-sm text-amber-400">
+            <p>تعذر تحميل دليل الحسابات؛ لا يمكن الجزم بحالة الحساب.</p>
+            <button type="button" onClick={() => void refetch()} className="mt-2 rounded-lg border border-amber-500/40 px-3 py-1.5 text-xs font-bold">إعادة المحاولة</button>
+          </div>
+        )}
+        {!isError && data?.directoryOnly && (
+          <p role="status" className="mb-3 rounded-lg border border-amber-500/30 p-3 text-xs leading-relaxed text-amber-300">
+            دليل الحسابات المرجعي متاح، لكن قاعدة الحسابات الداخلية غير متاحة مؤقتاً. لا يمكن إثبات توثيق أي حساب من هذه النتائج.
           </p>
         )}
         {isLoading && (
           <div className="flex items-center justify-center gap-2 py-6 text-sm font-bold text-primary">
             <Loader2 className="size-4 animate-spin" aria-hidden />
-            جاري تحميل قاعدة الحسابات الرسمية...
+            جاري تحميل دليل الحسابات...
           </div>
         )}
 
@@ -275,7 +284,7 @@ export function UserSearchSection() {
         {!isLoading && !isError && !typing && hasQuery && !foundAny && (
           <div className="no-result">
             <p className="no-result-title">
-              ❌ لم يتم العثور على حساب رسمي باسم «
+              لم نجد حساباً في الدليل بالاسم «
               <span dir="ltr" className="inline-block font-extrabold">
                 @{query}
               </span>
@@ -297,7 +306,7 @@ export function UserSearchSection() {
               </a>
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
-              جرّب تهجئة أخرى — أو من الشرائح أعلاه حسابات موثقة للتجربة.
+              جرّب تهجئة أخرى — أو جرّب أحد الحسابات المرجعية أعلاه.
             </p>
           </div>
         )}
@@ -309,7 +318,7 @@ export function UserSearchSection() {
             <span className="font-extrabold text-foreground">
               {data?.total ?? "…"}
             </span>{" "}
-            حساباً مدرجاً في الدليل؛ هذا ليس توثيقاً لحظياً.
+            حساباً مرجعياً؛ إدراج الحساب لا يعني توثيقه أو ضمان سلامته.
           </p>
         )}
       </div>
@@ -329,7 +338,7 @@ function ProfileLinkRow({ account }: { account: VerifiedAccountPublic }) {
       className="flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card/70 px-4 py-2.5 text-xs font-bold text-primary/80 underline decoration-primary/30 underline-offset-2 transition-colors hover:text-primary"
     >
       <ExternalLink className="size-3.5" aria-hidden />
-      زيارة {meta.label} الرسمي @{account.username}
+      فتح الملف على {meta.label} @{account.username}
     </a>
   );
 }
