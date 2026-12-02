@@ -132,18 +132,18 @@ export function parseSocialLink(rawUrl: string): SocialLinkInfo {
   const segments = path.split("/").filter(Boolean);
   const last = segments.length ? segments[segments.length - 1] : "";
 
-  if (host === "instagram.com" || host.endsWith(".instagram.com")) {
+  if (host === "instagram.com" || host === "m.instagram.com") {
     platform = "instagram";
     // استبعاد روابط المنشورات والاستكشاف — ليست ملفات شخصية
     if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) {
       username = last;
     }
-  } else if (host === "twitter.com" || host === "x.com" || host.endsWith(".x.com")) {
+  } else if (host === "twitter.com" || host === "mobile.twitter.com" || host === "x.com" || host === "mobile.x.com") {
     platform = "twitter";
     if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) {
       username = last;
     }
-  } else if (host === "tiktok.com" || host.endsWith(".tiktok.com")) {
+  } else if (host === "tiktok.com" || host === "m.tiktok.com" || host === "www.tiktok.com") {
     platform = "tiktok";
     // الصيغة الرسمية: tiktok.com/@username — بعض الروابط تأتي بصيغة segments=["@username"]
     const candidate = last.startsWith("@") ? last.slice(1) : "";
