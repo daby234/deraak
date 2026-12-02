@@ -38,6 +38,7 @@ interface AbuseSummary {
   contactPref: string;
   createdAt: string;
   messageCount: number;
+  reportIpMasked: string;
 }
 
 interface TimelineEntry {
@@ -57,6 +58,9 @@ interface AbuseDetail {
   description: string;
   suspectHint: string;
   incidentDate: string | null;
+  reportIpMasked: string;
+  reportIpAvailable: boolean;
+  reportIpRecordedAt: string | null;
   contactPref: string;
   contactValue: string;
   status: string;
@@ -108,6 +112,8 @@ function fmtDate(iso: string): string {
 function AbuseReportCard({ summary }: { summary: AbuseSummary }) {
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState("");
+  const [ipJustification, setIpJustification] = useState("");
+  const [revealedIp, setRevealedIp] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const status = STATUS_META[summary.status] ?? { label: summary.status, cls: "" };
 
@@ -123,6 +129,22 @@ function AbuseReportCard({ summary }: { summary: AbuseSummary }) {
       if (!res.ok) throw new Error(json?.error ?? "تعذر جلب التفاصيل");
       return (json as { report: AbuseDetail }).report;
     },
+  });
+
+  const reveal = useMutation({
+    mutationFn: async (justification: string) => {
+      const res = await fetch("/api/blackmail/admin/ip-reveal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference: summary.reference, justification }),
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? "تعذر كشف العنوان");
+      return json as { ip: string };
+    },
+    onSuccess: (value) => { setRevealedIp(value.ip); setIpJustification(""); },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر كشف العنوان"),
   });
 
   const act = useMutation({
@@ -149,7 +171,7 @@ function AbuseReportCard({ summary }: { summary: AbuseSummary }) {
     <li className="rounded-xl border border-border/70 bg-background/40">
       <button
         type="button"
-        onClick={() => setExpanded((o) => !o)}
+        onClick={() => { setExpanded((o) => !o); setRevealedIp(null); setIpJustification(""); }}
         aria-expanded={expanded}
         className="flex w-full flex-wrap items-center justify-between gap-2 p-3 text-start"
       >
@@ -168,6 +190,7 @@ function AbuseReportCard({ summary }: { summary: AbuseSummary }) {
                 {RISK_META[summary.riskLevel].label}
               </Badge>
             )}
+            <span className="text-[11px] font-mono text-muted-foreground" dir="ltr">IP: {summary.reportIpMasked}</span>
             {summary.messageCount > 0 && (
               <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary">
                 رسائل دعم: {summary.messageCount}
@@ -219,6 +242,37 @@ function AbuseReportCard({ summary }: { summary: AbuseSummary }) {
                   وُلد البلاغ:{" "}
                   <span className="font-bold text-foreground">{fmtDate(detail.createdAt)}</span>
                 </p>
+              </div>
+
+              <div className="rounded-lg border border-border/70 bg-card/50 p-3">
+                <p className="text-xs font-bold text-foreground">عنوان الاتصال وقت تقديم البلاغ</p>
+                <p dir="ltr" className="mt-1 font-mono text-sm text-muted-foreground">{detail.reportIpMasked}</p>
+                {!detail.reportIpAvailable ? (
+                  <p className="mt-1 text-[11px] text-muted-foreground">العنوان غير متاح (بلاغ قديم، غير معروف، أو انتهت فترة الاحتفاظ).</p>
+                ) : (
+                  <div className="mt-2 space-y-2">
+                    <p className="text-[11px] text-muted-foreground">الكشف الكامل للمالك أو المدير فقط، مع تسجيل سبب التحقيق.</p>
+                    <Input
+                      value={ipJustification}
+                      onChange={(e) => setIpJustification(e.target.value)}
+                      placeholder="سبب التحقيق (15 حرفاً على الأقل)"
+                      maxLength={500}
+                      aria-label="مبرر كشف عنوان المبلّغ"
+                      className="h-9 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={reveal.isPending || ipJustification.trim().length < 15}
+                      onClick={() => reveal.mutate(ipJustification.trim())}
+                    >
+                      {reveal.isPending ? <Loader2 className="size-3 animate-spin" aria-hidden /> : null}
+                      كشف العنوان للمخوّل فقط
+                    </Button>
+                    {revealedIp && <p role="status" dir="ltr" className="rounded bg-background/50 p-2 font-mono text-sm text-foreground">{revealedIp}</p>}
+                  </div>
+                )}
               </div>
 
               {/* دفتر الأحداث */}
