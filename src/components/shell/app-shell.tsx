@@ -29,6 +29,7 @@ import {
   type SupervisorAccess,
 } from "./hidden-unlock";
 import { SiteFooter } from "@/components/site-footer";
+import Link from "next/link";
 import { AuthView } from "@/components/auth/auth-view";
 import { useAuth } from "@/components/auth/auth-provider";
 
@@ -181,8 +182,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <p className="text-sm font-bold text-muted-foreground">جارٍ التحقق من تسجيل الدخول…</p>
         </main>
       ) : status !== "authed" || !user ? (
-        <main className="d27-shell flex min-h-screen items-center justify-center px-4 py-12">
+        <main className="d27-shell flex min-h-screen flex-col items-center justify-center gap-6 px-4 py-12">
           <AuthView />
+          <nav aria-label="معلومات المنصة" className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm text-muted-foreground">
+            <Link href="/about" className="font-semibold hover:text-primary">عن درعك</Link>
+            <Link href="/privacy" className="font-semibold hover:text-primary">سياسة الخصوصية</Link>
+            <a href="mailto:alfkhmdaby@gmail.com" className="font-semibold hover:text-primary">تواصل معنا</a>
+          </nav>
         </main>
       ) : (
       <div className="d27-shell">

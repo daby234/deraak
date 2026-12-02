@@ -34,7 +34,7 @@ export function requiresAppSession(path: string, method: string): boolean {
   }
 
   // Authentication UI is rendered on / with no session. Other pages need one.
-  if (pathname === "/" || pathname === "/owner") {
+  if (pathname === "/" || pathname === "/owner" || pathname === "/about" || pathname === "/privacy") {
     return verb !== "GET" && verb !== "HEAD";
   }
 

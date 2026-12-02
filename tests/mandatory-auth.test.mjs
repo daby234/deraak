@@ -17,6 +17,8 @@ test("guest can bootstrap login but cannot reach any app API", () => {
     ["/api/auth/2fa/verify", "POST"], ["/api/auth/2fa/setup", "POST"],
     ["/api/health", "GET"], ["/api/version", "GET"],
     ["/api/appeals", "POST"], ["/", "GET"], ["/owner", "GET"],
+    ["/about", "GET"], ["/about", "HEAD"],
+    ["/privacy", "GET"], ["/privacy", "HEAD"],
     ["/_next/static/chunks/example.js", "GET"], ["/icons/icon-192.png", "GET"],
   ]) {
     assert.equal(requiresAppSession(path, method), false, path);
@@ -29,6 +31,7 @@ test("guest can bootstrap login but cannot reach any app API", () => {
     ["/api/auth/2fa/disable", "POST"], ["/api/appeals", "GET"],
     ["/api/auth/login", "GET"], ["/authority", "GET"],
     ["/team-invite", "GET"], ["/", "POST"], ["/api/unknown", "GET"],
+    ["/about", "POST"], ["/privacy", "POST"],
   ]) {
     assert.equal(requiresAppSession(path, method), true, path);
   }
@@ -66,6 +69,8 @@ test("forged cookies cannot bypass required DB session validation", async () => 
   assert.equal(page.url, "https://deraak.example/");
   assert.equal((await proxy(req("/api/auth/register", "POST"))).kind, "next");
   assert.equal((await proxy(req("/"))).kind, "next");
+  assert.equal((await proxy(req("/about"))).kind, "next");
+  assert.equal((await proxy(req("/privacy"))).kind, "next");
 });
 
 test("valid authenticated session unlocks protected route and APIs", async () => {
