@@ -120,6 +120,14 @@ model BlackmailReport {
   ownerId     String? // مالك البلاغ — يُثبت من جلسة الخادم أو ربط مُتحقق (مرجع + رمز تتبع أو حذف) بموافقة صاحبه. null = مجهول
   owner       User?   @relation("blackmailOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   ownedAt     DateTime? // تاريخ ربط البلاغ بحساب مالكه
+  // Metadata captured on submission, whether or not the sender is logged in.
+  // Raw IP is never persisted: only HMAC and AES-256-GCM ciphertext.
+  // No backfilling of pre-migration reports is possible.
+  reportIpHash String?
+  reportIpEnc String?
+  reportIpMasked String?
+  reportIpRecordedAt DateTime?
+  reportIpExpiresAt DateTime?
   createdAt    DateTime @default(now())
 
   @@index([createdAt])
