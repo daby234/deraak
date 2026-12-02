@@ -305,7 +305,7 @@ export function analyzeMessage(
 
   if (details.length > 0 && unverified.length === 0) {
     score = 5;
-    note = "جميع الحسابات في الرسالة رسمية موثقة ✓";
+    note = "جميع الحسابات مدرجة في دليل درعك؛ الإدراج لا يضمن سلامة الحساب أو الرسالة";
   } else if (unverified.length > 0) {
     // Lack of a directory match is NOT evidence of fraud or high threat.
     score = 30;
