@@ -1,4 +1,5 @@
 import { CyberShieldLogo } from "@/components/shield-logo";
+import Link from "next/link";
 
 export function SiteFooter() {
   return (
@@ -18,6 +19,11 @@ export function SiteFooter() {
               لا تشارك رمز التحقق أو بياناتك البنكية مع أي جهة مهما ادّعت.
             </p>
           </div>
+          <nav aria-label="معلومات المنصة" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+            <Link href="/about" className="hover:text-primary">عن درعك</Link>
+            <Link href="/privacy" className="hover:text-primary">سياسة الخصوصية</Link>
+            <a href="mailto:alfkhmdaby@gmail.com" className="hover:text-primary">تواصل معنا</a>
+          </nav>
         </div>
       </div>
     </footer>
