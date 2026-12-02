@@ -4,7 +4,6 @@ import { db } from "@/lib/db";
 import { redactForStorage, checkLogExpiryFrom } from "@/lib/checks/redact";
 import {
   analyzeMessage,
-  FALLBACK_VERIFIED_ACCOUNTS,
   type SocialPlatform,
 } from "@/lib/social-verification";
 
@@ -31,27 +30,16 @@ const analyzeSchema = z.object({
 /** جلب الحسابات الرسمية من قاعدة بيانات درعك مع خطة احتياطية إن كان الجدول فارغاً */
 async function loadVerifiedByPlatform(): Promise<Record<SocialPlatform, string[]>> {
   const result: Record<SocialPlatform, string[]> = {
-    instagram: [],
-    twitter: [],
-    tiktok: [],
-    youtube: [],
+    instagram: [], twitter: [], tiktok: [], youtube: [],
   };
-  try {
-    const rows = await db.verifiedAccount.findMany({
-      select: { platform: true, username: true },
-    });
-    for (const row of rows) {
-      if (row.platform in result) {
-        result[row.platform as SocialPlatform].push(row.username.toLowerCase());
-      }
-    }
-  } catch {
-    // تعذر الوصول لقاعدة البيانات — نستخدم القائمة الافتراضية
-  }
-  // خطة احتياطية: منصة بلا حسابات مسجلة → نستخدم بيانات التهيئة الأولية
-  for (const platform of Object.keys(result) as SocialPlatform[]) {
-    if (result[platform].length === 0) {
-      result[platform] = FALLBACK_VERIFIED_ACCOUNTS[platform].map((u) => u.toLowerCase());
+  // An empty/unavailable database must not silently grant verification
+  // to a static example list of public profiles.
+  const rows = await db.verifiedAccount.findMany({
+    select: { platform: true, username: true },
+  });
+  for (const row of rows) {
+    if (Object.prototype.hasOwnProperty.call(result, row.platform)) {
+      result[row.platform as SocialPlatform].push(row.username.toLowerCase());
     }
   }
   return result;

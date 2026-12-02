@@ -9,6 +9,7 @@ import { pushHistory } from "@/components/scanner/check-history";
 import { VERDICT_META } from "@/lib/constants";
 import {
   PLATFORM_META,
+  officialProfileUrl,
   type AccountVerdict,
   type MessageAnalysis,
   type SocialPlatform,
@@ -38,7 +39,7 @@ export interface MessageAnalyzerProps {
 
 /**
  * شارة حالة الحساب — من كود المستخدم المرسل (getStatusBadge + MessageAnalyzer.css):
- * ✓ حساب رسمي موثّق (أزرق إنستغرام الرسمي) | ⚠️ حساب غير موثق (رمادي هادئ)
+ * ✓ مُدرج في دليل درعك (أزرق إنستغرام الرسمي) | ⚠️ حساب غير موثق (رمادي هادئ)
  */
 function StatusBadge({ status }: { status: AccountVerdict["status"] }) {
   if (status === "official") {
@@ -86,7 +87,7 @@ function LinkCard({ item, compact }: { item: AccountVerdict; compact?: boolean }
 
       {/* الرابط الأصلي — قابل للنقر كما في كود المستخدم */}
       <a
-        href={item.original_url}
+        href={officialProfileUrl(item.platform as SocialPlatform, item.username)}
         target="_blank"
         rel="noopener noreferrer"
         dir="ltr"
@@ -109,7 +110,7 @@ function LinkCard({ item, compact }: { item: AccountVerdict; compact?: boolean }
       )}
 
       <small className={`meta-info ${compact ? "text-[10px]!" : ""}`}>
-        آخر تحقق: {new Date(item.lastChecked).toLocaleDateString("ar")} · المصدر: {item.source}
+        آخر مطابقة مع دليل درعك: {new Date(item.lastChecked).toLocaleDateString("ar")} · المصدر: {item.source}
       </small>
     </div>
   );

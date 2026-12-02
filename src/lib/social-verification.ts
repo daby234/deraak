@@ -9,6 +9,8 @@
  *                       نمط scanner.ts النقي الذي لا يلمس قاعدة البيانات مباشرة)
  */
 
+import { scanMessage, extractUrlsFromText } from "@/lib/scanner";
+
 export type SocialPlatform = "instagram" | "twitter" | "tiktok" | "youtube";
 
 export interface SocialLinkInfo {
@@ -64,23 +66,18 @@ export function extractSocialUrls(text: string): string[] {
     }
   };
 
-  // المرحلة 1 — الروابط ذات البروتوكول (نمط الكود الأصلي)
-  const protocolRe = /(https?:\/\/[^\s]+)|(www\.[^\s]+)/gi;
-  let masked = text;
-  let m: RegExpExecArray | null;
-  while ((m = protocolRe.exec(text)) !== null) {
-    push(m[0]);
-    // إخفاء المُلتقط ليعاد التقاطه كنطاق مجرد دون تكرار
-    masked = masked.replace(m[0], " ".repeat(m[0].length));
-  }
-
-  // المرحلة 2 — النطاقات المجردة للمنصات المدعومة فقط، شائعة في SMS/واتساب:
-  // «instagram.com/fake.win لاستلام جائزتك» دون https://
-  const bareRe =
-    /(?:m\.youtube\.com|youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com)\/[^\s]+/gi;
-  while ((m = bareRe.exec(masked)) !== null) {
-    push(m[0]);
-  }
+  // Respect host boundaries: fakeinstagram.com is never instagram.com.
+  // Mask protocol matches before collecting bare domains to avoid duplicates.
+  const protocolRe = /(?:^|[^\p{L}\p{N}._@-])((?:https?:\/\/|www\.)[^\s<>"']+)/giu;
+  const masked = text.replace(protocolRe, (wholeMatch: string, candidate: string) => {
+    // replace callback arguments are (full match, capture 1, index, source)
+    // so candidate is capture 1, NOT the numeric match index.
+    push(candidate);
+    return " ".repeat(wholeMatch.length);
+  });
+  const bareRe = /(?:^|[^\p{L}\p{N}._@-])((?:m\.youtube\.com|youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com)\/[^\s<>"']+)/giu;
+  let match: RegExpExecArray | null;
+  while ((match = bareRe.exec(masked)) !== null) push(match[1]);
 
   return urls.slice(0, 10);
 }
@@ -104,6 +101,7 @@ export function parseSocialLink(rawUrl: string): SocialLinkInfo {
   let path = "";
   try {
     const u = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : "https://" + rawUrl);
+    if (u.username || u.password || !["http:", "https:"].includes(u.protocol)) return { original_url: rawUrl, platform: null, username: "" };
     host = u.hostname.toLowerCase().replace(/^www\./, "");
     path = u.pathname.replace(/\/+$/, ""); // إزالة الشرطات الطرفية
   } catch {
@@ -113,36 +111,40 @@ export function parseSocialLink(rawUrl: string): SocialLinkInfo {
   const segments = path.split("/").filter(Boolean);
   const last = segments.length ? segments[segments.length - 1] : "";
 
-  if (host === "instagram.com" || host.endsWith(".instagram.com")) {
-    platform = "instagram";
-    // استبعاد روابط المنشورات والاستكشاف — ليست ملفات شخصية
-    if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) {
-      username = decodeURIComponent(last);
+  try {
+    if (host === "instagram.com" || host.endsWith(".instagram.com")) {
+      platform = "instagram";
+      // استبعاد روابط المنشورات والاستكشاف — ليست ملفات شخصية
+      if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) {
+        username = decodeURIComponent(last);
+      }
+    } else if (host === "twitter.com" || host === "x.com" || host.endsWith(".x.com")) {
+      platform = "twitter";
+      if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) {
+        username = decodeURIComponent(last);
+      }
+    } else if (host === "tiktok.com" || host.endsWith(".tiktok.com")) {
+      platform = "tiktok";
+      // الصيغة الرسمية: tiktok.com/@username — بعض الروابط تأتي بصيغة segments=["@username"]
+      const candidate = last.startsWith("@") ? last.slice(1) : "";
+      if (candidate) {
+        username = decodeURIComponent(candidate);
+      }
+    } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtu.be") {
+      platform = "youtube";
+      if (host === "youtu.be") {
+        // روابط youtu.be هي فيديوهات وليست قنوات — لا حساب يُتحقق منه
+        username = "";
+      } else if (segments.length >= 2 && ["c", "user", "channel"].includes(segments[0].toLowerCase())) {
+        // /c/name أو /user/name — قناة؛ أما /channel/UCxxxx فهي معرّف تقني نعرضه كما هو
+        username = decodeURIComponent(segments[1]);
+      } else if (segments.length === 1 && last.startsWith("@")) {
+        // المعرفات الحديثة: youtube.com/@handle
+        username = decodeURIComponent(last.slice(1));
+      }
     }
-  } else if (host === "twitter.com" || host === "x.com" || host.endsWith(".x.com")) {
-    platform = "twitter";
-    if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) {
-      username = decodeURIComponent(last);
-    }
-  } else if (host === "tiktok.com" || host.endsWith(".tiktok.com")) {
-    platform = "tiktok";
-    // الصيغة الرسمية: tiktok.com/@username — بعض الروابط تأتي بصيغة segments=["@username"]
-    const candidate = last.startsWith("@") ? last.slice(1) : "";
-    if (candidate) {
-      username = decodeURIComponent(candidate);
-    }
-  } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtu.be") {
-    platform = "youtube";
-    if (host === "youtu.be") {
-      // روابط youtu.be هي فيديوهات وليست قنوات — لا حساب يُتحقق منه
-      username = "";
-    } else if (segments.length >= 2 && ["c", "user", "channel"].includes(segments[0].toLowerCase())) {
-      // /c/name أو /user/name — قناة؛ أما /channel/UCxxxx فهي معرّف تقني نعرضه كما هو
-      username = decodeURIComponent(segments[1]);
-    } else if (segments.length === 1 && last.startsWith("@")) {
-      // المعرفات الحديثة: youtube.com/@handle
-      username = decodeURIComponent(last.slice(1));
-    }
+  } catch {
+    return { original_url: rawUrl, platform: null, username: "" };
   }
 
   username = username.trim();
@@ -229,7 +231,7 @@ export function analyzeMessage(
   message: string,
   verifiedByPlatform: Record<SocialPlatform, string[]>
 ): MessageAnalysis {
-  const allUrls = extractSocialUrls(message);
+  const allUrls = [...new Set([...extractSocialUrls(message), ...extractUrlsFromText(message)])].slice(0, 10);
   const details: AccountVerdict[] = [];
   const otherUrls: string[] = [];
 
@@ -244,21 +246,27 @@ export function analyzeMessage(
     }
   }
 
-  // الحكم الإجمالي — نفس عتبات درعك: مشبوه ≥30، خطر ≥65
+  // Directory matches do not prove platform verification or whole-message safety.
   let score = 0;
-  let note = "لا توجد روابط حسابات اجتماعية في هذه الرسالة — لا شيء يُتحقق منه";
+  let note = "لا توجد روابط حسابات اجتماعية قابلة للمطابقة في هذه الرسالة";
   const unverified = details.filter((d) => !d.isVerified);
-  const warned = details.filter((d) => d.warning);
-
   if (details.length > 0 && unverified.length === 0) {
     score = 5;
-    note = "جميع الحسابات في الرسالة رسمية موثقة ✓";
+    note = "الحسابات المذكورة مُدرجة في دليل درعك؛ هذا لا يثبت سلامة الرسالة أو توثيقها لحظياً من المنصة";
   } else if (unverified.length > 0) {
-    score = 50 + warned.length * 10;
-    if (score > 90) score = 90;
+    score = 40;
     note = unverified.length === 1
-      ? "حساب غير موثق — قد يكون انتحال شخصية، لا تتعامل معه قبل التأكد من المصدر الرسمي"
-      : `${unverified.length} حسابات غير موثقة — احترس من انتحال الشخصية`;
+      ? "حساب غير مُدرج في دليل درعك؛ هذا لا يثبت انتحال الهوية، فتأكد من المنصة نفسها"
+      : `${unverified.length} حسابات غير مُدرجة في دليل درعك؛ تحقق منها في المنصات الرسمية`;
+  }
+  if (otherUrls.length > 0) {
+    score = Math.max(score, 30);
+    note += ` — يوجد ${otherUrls.length} رابط آخر غير مُفحوص هنا؛ افحصه قبل فتحه`;
+  }
+  const textRisk = scanMessage(message);
+  if (textRisk.score >= 30) {
+    score = Math.max(score, textRisk.score);
+    note += " — يتضمن نص الرسالة مؤشرات احتيال تستدعي الحذر";
   }
 
   const verdict: MessageAnalysisSummary["verdict"] =
