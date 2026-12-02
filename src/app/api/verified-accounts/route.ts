@@ -46,16 +46,20 @@ export async function GET() {
         createdAt: r.createdAt.toISOString(),
       }));
 
-    // Empty DB is normal on a new deployment; show the curated baseline.
-    if (accounts.length === 0) {
-      const baseline: VerifiedAccountPublic[] = SOCIAL_PLATFORMS.flatMap((platform) =>
-        FALLBACK_VERIFIED_ACCOUNTS[platform].map((username) => ({
-          platform, username, displayName: null,
-          source: "دليل درعك الأساسي (ليس تحققًا مباشرًا)", createdAt: "",
-        }))
-      );
-      return NextResponse.json({ accounts: baseline, total: baseline.length, fallback: true },
-        { headers: { "Cache-Control": "no-store" } });
+    // Blend the curated baseline into existing installations, without touching
+    // database rows, seeding claims or trusting unverified user input.
+    const seen = new Set(accounts.map((a) => `${a.platform}:${a.username.toLowerCase()}`));
+    for (const platform of SOCIAL_PLATFORMS) {
+      for (const username of FALLBACK_VERIFIED_ACCOUNTS[platform]) {
+        const key = `${platform}:${username.toLowerCase()}`;
+        if (!seen.has(key)) {
+          accounts.push({
+            platform, username, displayName: null,
+            source: "دليل درعك الأساسي (ليس تحققًا مباشرًا)", createdAt: "",
+          });
+          seen.add(key);
+        }
+      }
     }
     return NextResponse.json(
       { accounts, total: accounts.length },
