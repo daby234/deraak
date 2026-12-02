@@ -196,7 +196,7 @@ export function AuthView() {
       }
       await refresh();
       toast.success("أهلاً بعودتك 🛡️");
-      navigate("settings");
+      navigate("dashboard");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذر تسجيل الدخول");
     } finally {
@@ -215,7 +215,7 @@ export function AuthView() {
       setTwofa(null);
       setTwofaCode("");
       toast.success("أهلاً بعودتك 🛡️");
-      navigate("settings");
+      navigate("dashboard");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "الرمز غير صحيح");
     } finally {
@@ -249,7 +249,7 @@ export function AuthView() {
       await register({ name: name.trim(), username: username.trim(), password: regPassword, contact: contact.trim() });
       await refresh();
       toast.success(`أهلاً بك في درعك يا ${name.trim()} 🛡️`);
-      navigate("settings");
+      navigate("dashboard");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذر إنشاء الحساب");
     } finally {
