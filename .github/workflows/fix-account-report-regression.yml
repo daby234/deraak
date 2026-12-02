@@ -23,9 +23,18 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
+      - run: npm ci --legacy-peer-deps --include=dev
       - run: npm run db:generate
+        env:
+          DATABASE_URL: file:./scratch.db
       - run: npm run typecheck
+        env:
+          DATABASE_URL: file:./scratch.db
       - run: node --test tests/social-directory.test.mjs
       - run: npm test
+        env:
+          DATABASE_URL: file:./scratch.db
       - run: npm run build
+        env:
+          DATABASE_URL: file:./scratch.db
+          NEXT_TELEMETRY_DISABLED: "1"
