@@ -250,7 +250,11 @@ function startupFixture(t) {
   const env = { RAILWAY_VOLUME_MOUNT_PATH: mount, DATABASE_URL: `file:${join(mount, "deraak.db")}`, RATE_LIMIT_BACKEND: "db" };
   persistentConfig(env, mount);
   writeFileSync(join(mount, "deraak.db"), "synthetic existing database");
-  return { env, projectRoot, expectedMount: mount };
+  return { env, projectRoot, expectedMount: mount,
+    // Migration guard is independently tested against real SQLite. This fixture
+    // deliberately uses a non-SQLite marker file to test startup sequencing.
+    backupBeforeMigrate: async () => ({ status: "test-only" }),
+  };
 }
 
 test("Railway startup runs maintenance only after migrations and before importing the server", async t => {
