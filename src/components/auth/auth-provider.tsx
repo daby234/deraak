@@ -37,6 +37,9 @@ interface AuthContextValue {
   user: AuthUser | null;
   /** loading فحص الجلسة | authed مسجل | guest زائر */
   status: "loading" | "authed" | "guest";
+  /** Keep the MFA recovery codes screen visible until acknowledged. */
+  mfaBackupPending: boolean;
+  acknowledgeMfaBackup: () => void;
   register: (input: AuthInput) => Promise<void>;
   /** الدخول — قد يعيد فرع التحقق بخطوتين بدل الجلسة (حسابات الإشراف إلزامية) */
   login: (identifier: string, password: string) => Promise<LoginOutcome>;
@@ -58,6 +61,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [status, setStatus] = useState<AuthContextValue["status"]>("loading");
+  const [mfaBackupPending, setMfaBackupPending] = useState(false);
+  const acknowledgeMfaBackup = useCallback(() => setMfaBackupPending(false), []);
 
   const checkSession = useCallback(async (): Promise<AuthUser | null> => {
     const res = await fetch("/api/auth/session", { cache: "no-store" });
@@ -148,6 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     const json = await res.json().catch(() => null);
     if (!res.ok) throw new Error(json?.error ?? "الرمز غير صحيح");
+    setMfaBackupPending(true);
     setUser(json.user as AuthUser);
     setStatus("authed");
     return (json.backupCodes ?? []) as string[];
@@ -156,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     const res = await fetch("/api/auth/logout", { method: "POST" });
     if (!res.ok) throw new Error("تعذر إبطال الجلسة الآن — أعد محاولة تسجيل الخروج");
+    setMfaBackupPending(false);
     setUser(null);
     setStatus("guest");
   }, []);
@@ -167,8 +174,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [checkSession]);
 
   const value = useMemo(
-    () => ({ user, status, register, login, verify2fa, confirmTotpSetup, logout, refresh }),
-    [user, status, register, login, verify2fa, confirmTotpSetup, logout, refresh]
+    () => ({ user, status, mfaBackupPending, acknowledgeMfaBackup, register, login, verify2fa, confirmTotpSetup, logout, refresh }),
+    [user, status, mfaBackupPending, acknowledgeMfaBackup, register, login, verify2fa, confirmTotpSetup, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
