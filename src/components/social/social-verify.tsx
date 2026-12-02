@@ -104,8 +104,8 @@ export function SocialVerifySection() {
         <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
           استلمت رسالة فيها رابط انستقرام أو إكس أو تيك توك أو يوتيوب؟ الصقها هنا
           وسيخبرك محرك <span className="font-bold text-foreground">أوسرة وورم</span> فوراً:
-          هل الحساب <span className="font-bold text-emerald-400">رسمي موثق ✓</span> أم{" "}
-          <span className="font-bold text-amber-400">انتحال شخصية ⚠</span> — بقاعدة حسابات موثقة حقيقية في قاعدة بيانات درعك
+          هل الحساب <span className="font-bold text-emerald-400">مدرج في دليل درعك ✓</span> أم{" "}
+          <span className="font-bold text-amber-400">غير مدرج ⚠</span>؟ الإدراج لا يثبت التوثيق المباشر، وعدم الإدراج لا يثبت الانتحال.
         </p>
       </div>
 
