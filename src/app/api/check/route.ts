@@ -29,8 +29,15 @@ const checkSchema = z.object({
  * حتى يطابق «0500000000» المحلي بلاغ «+966500000000» الدولي
  */
 function phoneKey(v: string): string {
-  const digits = normalizePhone(v).replace(/\D/g, "");
-  return digits.length >= 9 ? digits.slice(-9) : digits;
+  const normalized = normalizePhone(v);
+  const digits = normalized.replace(/\D/g, "");
+  // A national number without a country code cannot safely be compared
+  // against the last nine digits of every country. Only Saudi mobile local
+  // numbers have an explicit, unambiguous local-to-international mapping.
+  if (!normalized.startsWith("+") && /^05\d{8}$/.test(digits)) {
+    return "966" + digits.slice(1);
+  }
+  return digits;
 }
 
 function buildCommunityMap(
