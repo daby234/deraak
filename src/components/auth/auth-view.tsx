@@ -17,8 +17,8 @@ import { useShell } from "@/components/shell/shell-context";
 /**
  * شاشة الدخول والحساب — v3.3:
  * - الدخول بمعرف المستخدم أو الهاتف الموثق + كلمة مرور، أو Google OAuth.
- * - الحساب اختياري كلياً: الإرشاد العاجل والمساعد والفحص والبلاغ كلها
- *   تعمل بلا حساب؛ الحساب يمنح سجل بلاغات محفوظاً يعود إليك من أي جهاز.
+ * - تسجيل الدخول إلزامي قبل فتح واجهة التطبيق وأدواته.
+ * - تظل إجراءات التسجيل واستعادة الحساب والاعتذار متاحة لمن لا يملك جلسة.
  * - استعادة كلمة مرور برمز تحقق لوسيلة التواصل الموثقة.
  * - مسار اعتذار علني للمحظورين — مراجعة بشرية لا آلية.
  */
@@ -39,7 +39,7 @@ const STATUS_TO_LABEL: Record<string, string> = {
 };
 
 export function AuthView() {
-  const { user, status, login, register, refresh, verify2fa, confirmTotpSetup } = useAuth();
+  const { user, status, login, register, refresh, verify2fa, confirmTotpSetup, acknowledgeMfaBackup } = useAuth();
   const { navigate } = useShell();
   const [mode, setMode] = useState<Mode>("login");
   const [pending, setPending] = useState(false);
@@ -484,7 +484,7 @@ export function AuthView() {
             </div>
             <button
               type="button"
-              onClick={() => { setBackupCodes(null); setTwofa(null); navigate("settings"); }}
+              onClick={() => { setBackupCodes(null); setTwofa(null); acknowledgeMfaBackup(); navigate("settings"); }}
               className="flex h-12 w-full items-center justify-center rounded-xl bg-primary font-extrabold text-primary-foreground shadow-[0_8px_30px_-10px] shadow-primary/60 transition-all hover:bg-primary/90"
             >
               حفظتُ الرموز — متابعة
