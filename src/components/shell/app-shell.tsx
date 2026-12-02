@@ -29,8 +29,10 @@ import {
   type SupervisorAccess,
 } from "./hidden-unlock";
 import { SiteFooter } from "@/components/site-footer";
-// v3.3: أُزيلت بوابة التسجيل الإجبارية (AuthGate) — الإرشاد العاجل والفحص
-// والبلاغ متاحة بلا حساب، والحساب اختياري من #auth أو الإعدادات.
+import { AuthView } from "@/components/auth/auth-view";
+import { useAuth } from "@/components/auth/auth-provider";
+
+// No main application view mounts until a real session is confirmed.
 
 /** مدخلات التنقل المعتمدة عبر حدث deraak:nav (من مكتبة الجسر) */
 type BridgeSection = "blackmail" | "check" | "reports";
@@ -40,18 +42,20 @@ function isBridgeSection(v: unknown): v is BridgeSection {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { status, user } = useAuth();
   const [activeView, setActiveView] = useState<ViewId>("dashboard");
   // الدور الخادمي — الذاكرة فقط (لا sessionStorage للصلاحيات منذ v3.3.6)
   const [access, setAccess] = useState<SupervisorAccess>(() => getSupervisorAccess());
 
   // جلب الدور من الخادم عند الإقلاع وعند كل عودة تركيز/تغيّر جلستي
   useEffect(() => {
+    if (status !== "authed" || !user) return;
     void refreshSupervisorAccess();
     const unsubscribe = subscribeUnlock(() => setAccess(getSupervisorAccess()));
     const refresh = () => { void refreshSupervisorAccess(); };
     window.addEventListener("focus", refresh);
     return () => { unsubscribe(); window.removeEventListener("focus", refresh); };
-  }, []);
+  }, [status, user]);
 
   /**
    * بوابة الوحدات الإشرافية — تُطبَّق على كل مسار تنقل (هاش/برمجي/إقلاع عميق).
@@ -172,6 +176,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <ShellContext.Provider value={ctxValue}>
+      {status === "loading" ? (
+        <main className="flex min-h-screen items-center justify-center bg-background px-6" role="status" aria-live="polite">
+          <p className="text-sm font-bold text-muted-foreground">جارٍ التحقق من تسجيل الدخول…</p>
+        </main>
+      ) : status !== "authed" || !user ? (
+        <main className="d27-shell flex min-h-screen items-center justify-center px-4 py-12">
+          <AuthView />
+        </main>
+      ) : (
       <div className="d27-shell">
         {/* عمود المحتوى الوحيد — عرض كامل بلا سايدبار ولا أعمدة */}
         <div className="flex min-h-screen flex-col">
@@ -186,6 +199,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* شريط التنقل السفلي الثابت — دائم على كل المقاسات */}
         <BottomNav />
       </div>
+      )}
     </ShellContext.Provider>
   );
 }

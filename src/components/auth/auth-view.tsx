@@ -4,7 +4,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
   KeyRound,
-  LifeBuoy,
   Loader2,
   LogIn,
   ShieldQuestion,
@@ -17,8 +16,8 @@ import { useShell } from "@/components/shell/shell-context";
 /**
  * شاشة الدخول والحساب — v3.3:
  * - الدخول بمعرف المستخدم أو الهاتف الموثق + كلمة مرور، أو Google OAuth.
- * - الحساب اختياري كلياً: الإرشاد العاجل والمساعد والفحص والبلاغ كلها
- *   تعمل بلا حساب؛ الحساب يمنح سجل بلاغات محفوظاً يعود إليك من أي جهاز.
+ * - الدخول أو إنشاء حساب إلزامي قبل الوصول إلى خدمات المنصة.
+ * - يظل استرداد الحساب وخطوات الدخول والتحقق بخطوتين متاحة دون جلسة.
  * - استعادة كلمة مرور برمز تحقق لوسيلة التواصل الموثقة.
  * - مسار اعتذار علني للمحظورين — مراجعة بشرية لا آلية.
  */
@@ -345,28 +344,10 @@ export function AuthView() {
         <div>
           <h2 id="auth-title" className="text-xl font-black text-foreground sm:text-2xl">الدخول والحساب</h2>
           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            حساب درعك يخزن سجل بلاغاتك باسمك المجهول (معرفك) ويعيدك إليه من أي جهاز.
-            بلا حساب تتابع بلاغك بالمرجع ورمز التتبع على هذا الجهاز فقط — وكلا المسارين آمن ومجهول.
+            للدخول إلى خدمات درعك، سجّل الدخول إلى حسابك أو أنشئ حساباً جديداً.
+            لا يمكن استخدام المساعد أو الفحص أو تقديم البلاغات قبل تسجيل الدخول.
           </p>
         </div>
-      </div>
-
-      {/* المساعدة العاجلة لا تحتاج حساباً — مسار آمن وواضح دائماً */}
-      <div className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/8 px-4 py-3.5" role="note">
-        <span className="flex items-center gap-2.5 text-xs leading-relaxed text-emerald-200/90">
-          <LifeBuoy className="size-4.5 shrink-0 text-emerald-400" aria-hidden />
-          <span>
-            <span className="font-black">تحتاج مساعدة الآن؟ لا حساب مطلوب إطلاقاً.</span>{" "}
-            المساعد المحادثي والإرشاد العاجل متاحان فوراً لكل زائر.
-          </span>
-        </span>
-        <button
-          type="button"
-          onClick={() => navigate("help")}
-          className="shrink-0 rounded-lg border border-emerald-400/50 bg-emerald-500/10 px-3.5 py-2 text-[11px] font-extrabold text-emerald-300 transition-colors hover:bg-emerald-500/20"
-        >
-          أحتاج مساعدة الآن
-        </button>
       </div>
 
       <div className="rounded-3xl border border-primary/40 bg-card/80 p-5 shadow-[0_0_60px_-18px] shadow-primary/40 sm:p-7">
