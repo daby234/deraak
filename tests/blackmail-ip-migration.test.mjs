@@ -6,9 +6,9 @@ import { DatabaseSync } from "node:sqlite";
 // This test runs on a disposable in-memory SQLite DB, never on production.
 test("encrypted reporter IP migration preserves existing reports and does not require backfill", () => {
   const schema = readFileSync(new URL("../prisma/schema.prisma", import.meta.url), "utf8");
-  const model = schema.match(/model BlackmailReport\\s*\\{([\\s\\S]*?)\\n\\}/)?.[1];
+  const model = schema.match(/model BlackmailReport\s*\{([\s\S]*?)\n\}/)?.[1];
   assert.ok(model, "BlackmailReport model must exist");
-  assert.match(model, /reporterIpEncrypted\\s+String\\?/);
+  assert.match(model, /reporterIpEncrypted\s+String\?/);
   const migration = readFileSync(
     new URL("../prisma/migrations/20261202210000_reporter_ip_encrypted/migration.sql", import.meta.url),
     "utf8"
