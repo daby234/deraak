@@ -1,0 +1,31 @@
+name: Account and report regression
+on:
+  pull_request:
+    paths:
+      - 'src/lib/social-verification.ts'
+      - 'src/app/api/verified-accounts/route.ts'
+      - 'src/app/api/analyze-message/route.ts'
+      - 'src/app/api/blackmail/**'
+      - 'src/components/blackmail/**'
+      - 'src/components/social/**'
+      - 'src/lib/auth/ip.ts'
+      - 'prisma/**'
+      - 'tests/social-directory.test.mjs'
+      - '.github/workflows/fix-account-report-regression.yml'
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run typecheck
+      - run: node --test tests/social-directory.test.mjs
+      - run: npm test
+      - run: npm run build
