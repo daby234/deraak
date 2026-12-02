@@ -177,7 +177,7 @@ export function UserSearchSection() {
           <UserSearchIcon className="size-7 text-primary" aria-hidden />
         </span>
         <h2 className="mt-3 text-2xl font-black text-foreground sm:text-3xl">
-          البحث عن حساب رسمي
+          البحث في دليل الحسابات العالمية
         </h2>
         <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
           ابحث بالاسم أو المعرف في دليل درعك للحسابات المعروفة عالميًا. نتيجة الإدراج ليست تحققًا مباشرًا من المنصة،
