@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import {
   FALLBACK_VERIFIED_ACCOUNTS,
+  SOCIAL_PLATFORMS,
   type SocialPlatform,
   type VerifiedAccountPublic,
 } from "@/lib/social-verification";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
  *  - عند تعذر القاعدة → قائمة الاحتياط الثابتة (FALLBACK) حتى لا تنكسر الواجهة
  */
 
-const VALID_PLATFORMS: SocialPlatform[] = ["instagram", "twitter", "tiktok", "youtube"];
+const VALID_PLATFORMS: readonly SocialPlatform[] = SOCIAL_PLATFORMS;
 
 export async function GET() {
   try {
@@ -45,6 +46,17 @@ export async function GET() {
         createdAt: r.createdAt.toISOString(),
       }));
 
+    // Empty DB is normal on a new deployment; show the curated baseline.
+    if (accounts.length === 0) {
+      const baseline: VerifiedAccountPublic[] = SOCIAL_PLATFORMS.flatMap((platform) =>
+        FALLBACK_VERIFIED_ACCOUNTS[platform].map((username) => ({
+          platform, username, displayName: null,
+          source: "دليل درعك الأساسي (ليس تحققًا مباشرًا)", createdAt: "",
+        }))
+      );
+      return NextResponse.json({ accounts: baseline, total: baseline.length, fallback: true },
+        { headers: { "Cache-Control": "no-store" } });
+    }
     return NextResponse.json(
       { accounts, total: accounts.length },
       { headers: { "Cache-Control": "no-store" } }
@@ -59,7 +71,7 @@ export async function GET() {
         platform,
         username,
         displayName: null,
-        source: "قائمة الاحتياط الافتراضية",
+        source: "دليل درعك الأساسي (ليس تحققًا مباشرًا)",
         createdAt: "",
       }))
     );

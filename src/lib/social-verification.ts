@@ -9,7 +9,8 @@
  *                       نمط scanner.ts النقي الذي لا يلمس قاعدة البيانات مباشرة)
  */
 
-export type SocialPlatform = "instagram" | "twitter" | "tiktok" | "youtube";
+export const SOCIAL_PLATFORMS = ["instagram", "twitter", "tiktok", "youtube", "facebook", "linkedin", "snapchat", "telegram", "reddit", "threads", "pinterest", "twitch"] as const;
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 
 export interface SocialLinkInfo {
   original_url: string;
@@ -34,6 +35,14 @@ export const PLATFORM_META: Record<
   twitter: { label: "إكس (تويتر)", emoji: "🐦" },
   tiktok: { label: "تيك توك", emoji: "🎵" },
   youtube: { label: "يوتيوب", emoji: "▶️" },
+  facebook: { label: "فيسبوك", emoji: "📘" },
+  linkedin: { label: "لينكدإن", emoji: "💼" },
+  snapchat: { label: "سناب شات", emoji: "👻" },
+  telegram: { label: "تيليجرام", emoji: "✈️" },
+  reddit: { label: "ريديت", emoji: "👽" },
+  threads: { label: "ثريدز", emoji: "🧵" },
+  pinterest: { label: "بنترست", emoji: "📌" },
+  twitch: { label: "تويتش", emoji: "🎮" },
 };
 
 /**
@@ -45,6 +54,14 @@ export const FALLBACK_VERIFIED_ACCOUNTS: Record<SocialPlatform, string[]> = {
   twitter: ["elonmusk", "google", "microsoft"],
   tiktok: ["charlidamelio", "khaby.lame"],
   youtube: ["MrBeast", "PewDiePie"],
+  facebook: [],
+  linkedin: [],
+  snapchat: [],
+  telegram: [],
+  reddit: [],
+  threads: [],
+  pinterest: [],
+  twitch: [],
 };
 
 /* ------------------------------------------------------------------ */
@@ -77,7 +94,7 @@ export function extractSocialUrls(text: string): string[] {
   // المرحلة 2 — النطاقات المجردة للمنصات المدعومة فقط، شائعة في SMS/واتساب:
   // «instagram.com/fake.win لاستلام جائزتك» دون https://
   const bareRe =
-    /(?:m\.youtube\.com|youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com)\/[^\s]+/gi;
+    /(?:m\.youtube\.com|youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|facebook\.com|fb\.com|linkedin\.com|snapchat\.com|t\.me|telegram\.me|reddit\.com|threads\.net|threads\.com|pinterest\.com|twitch\.tv)\/[^\s]+/gi;
   while ((m = bareRe.exec(masked)) !== null) {
     push(m[0]);
   }
@@ -104,6 +121,8 @@ export function parseSocialLink(rawUrl: string): SocialLinkInfo {
   let path = "";
   try {
     const u = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : "https://" + rawUrl);
+    if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("Invalid URL scheme");
+    if (u.username || u.password || u.port) throw new Error("Unexpected URL authority");
     host = u.hostname.toLowerCase().replace(/^www\./, "");
     path = u.pathname.replace(/\/+$/, ""); // إزالة الشرطات الطرفية
   } catch {
@@ -131,6 +150,30 @@ export function parseSocialLink(rawUrl: string): SocialLinkInfo {
     if (candidate) {
       username = decodeURIComponent(candidate);
     }
+  } else if (host === "facebook.com" || host === "m.facebook.com" || host === "fb.com") {
+    platform = "facebook";
+    if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) username = last;
+  } else if (host === "linkedin.com") {
+    platform = "linkedin";
+    if (segments.length === 2 && ["company", "in", "school"].includes(segments[0].toLowerCase())) username = last;
+  } else if (host === "snapchat.com") {
+    platform = "snapchat";
+    if (segments.length === 2 && segments[0].toLowerCase() === "add") username = last;
+  } else if (host === "t.me" || host === "telegram.me") {
+    platform = "telegram";
+    if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase()) && !last.startsWith("+")) username = last;
+  } else if (host === "reddit.com" || host === "old.reddit.com") {
+    platform = "reddit";
+    if (segments.length === 2 && ["user", "u"].includes(segments[0].toLowerCase())) username = last;
+  } else if (host === "threads.net" || host === "threads.com") {
+    platform = "threads";
+    if (segments.length === 1 && last.startsWith("@")) username = last.slice(1);
+  } else if (host === "pinterest.com") {
+    platform = "pinterest";
+    if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) username = last;
+  } else if (host === "twitch.tv") {
+    platform = "twitch";
+    if (segments.length === 1 && !NON_PROFILE_PATHS.has(last.toLowerCase())) username = last;
   } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtu.be") {
     platform = "youtube";
     if (host === "youtu.be") {
@@ -145,7 +188,9 @@ export function parseSocialLink(rawUrl: string): SocialLinkInfo {
     }
   }
 
-  username = username.trim();
+  // Reject encoded separators, control chars and dangerous or ambiguous handles.
+  try { username = decodeURIComponent(username).trim(); } catch { username = ""; }
+  if (!/^[a-zA-Z0-9._-]{1,80}$/.test(username)) username = "";
   // منصة معروفة بدون حساب شخصي (منشور/فيديو) → تُعامل كرابط عادي
   return { original_url: rawUrl, platform: username ? platform : null, username };
 }
@@ -165,11 +210,10 @@ export function verifyAccount(
   officialUsernames: string[],
   source = "OsraWorm Internal DB"
 ): AccountVerdict {
-  const isOfficial = officialUsernames.includes(username.toLowerCase());
+  const isOfficial = officialUsernames.some((name) => name.toLowerCase() === username.toLowerCase());
 
   // تحذير الحسابات قصيرة الاسم — نفس منطق الكود الأصلي: حساب جديد أو غير معروف
-  const warning =
-    !isOfficial && username.length < 3 ? "حساب جديد أو غير معروف" : null;
+  const warning = !isOfficial ? "غير موجود في دليل درعك؛ لا نستطيع إثبات هويته أو أنه مزيف." : null;
 
   return {
     original_url: "",
@@ -178,7 +222,7 @@ export function verifyAccount(
     isVerified: isOfficial,
     status: isOfficial ? "official" : "unverified",
     warning,
-    source,
+    source: isOfficial ? source : "دليل درعك (لا يوجد تطابق)",
     lastChecked: new Date().toISOString(),
   };
 }
@@ -216,8 +260,15 @@ export function officialProfileUrl(platform: SocialPlatform, username: string): 
       return `https://x.com/${username}`;
     case "tiktok":
       return `https://www.tiktok.com/@${username}`;
-    case "youtube":
-      return `https://www.youtube.com/@${username}`;
+    case "youtube": return `https://www.youtube.com/@${username}`;
+    case "facebook": return `https://www.facebook.com/${username}`;
+    case "linkedin": return `https://www.linkedin.com/company/${username}`;
+    case "snapchat": return `https://www.snapchat.com/add/${username}`;
+    case "telegram": return `https://t.me/${username}`;
+    case "reddit": return `https://www.reddit.com/user/${username}`;
+    case "threads": return `https://www.threads.com/@${username}`;
+    case "pinterest": return `https://www.pinterest.com/${username}`;
+    case "twitch": return `https://www.twitch.tv/${username}`;
   }
 }
 
@@ -248,17 +299,17 @@ export function analyzeMessage(
   let score = 0;
   let note = "لا توجد روابط حسابات اجتماعية في هذه الرسالة — لا شيء يُتحقق منه";
   const unverified = details.filter((d) => !d.isVerified);
-  const warned = details.filter((d) => d.warning);
+  // The directory is curated, not a live platform verification API.
 
   if (details.length > 0 && unverified.length === 0) {
     score = 5;
     note = "جميع الحسابات في الرسالة رسمية موثقة ✓";
   } else if (unverified.length > 0) {
-    score = 50 + warned.length * 10;
-    if (score > 90) score = 90;
+    // Lack of a directory match is NOT evidence of fraud or high threat.
+    score = 30;
     note = unverified.length === 1
-      ? "حساب غير موثق — قد يكون انتحال شخصية، لا تتعامل معه قبل التأكد من المصدر الرسمي"
-      : `${unverified.length} حسابات غير موثقة — احترس من انتحال الشخصية`;
+      ? "هوية الحساب غير مؤكدة في دليل درعك؛ تحقق عبر موقع الجهة الرسمي"
+      : `${unverified.length} حسابات لا يمكن تأكيد هويتها من دليل درعك؛ لا يعني ذلك أنها مزيفة`;
   }
 
   const verdict: MessageAnalysisSummary["verdict"] =

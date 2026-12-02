@@ -5,6 +5,7 @@ import { redactForStorage, checkLogExpiryFrom } from "@/lib/checks/redact";
 import {
   analyzeMessage,
   FALLBACK_VERIFIED_ACCOUNTS,
+  SOCIAL_PLATFORMS,
   type SocialPlatform,
 } from "@/lib/social-verification";
 
@@ -30,12 +31,7 @@ const analyzeSchema = z.object({
 
 /** جلب الحسابات الرسمية من قاعدة بيانات درعك مع خطة احتياطية إن كان الجدول فارغاً */
 async function loadVerifiedByPlatform(): Promise<Record<SocialPlatform, string[]>> {
-  const result: Record<SocialPlatform, string[]> = {
-    instagram: [],
-    twitter: [],
-    tiktok: [],
-    youtube: [],
-  };
+  const result = Object.fromEntries(SOCIAL_PLATFORMS.map((p) => [p, [] as string[]])) as Record<SocialPlatform, string[]>;
   try {
     const rows = await db.verifiedAccount.findMany({
       select: { platform: true, username: true },
@@ -59,7 +55,9 @@ async function loadVerifiedByPlatform(): Promise<Record<SocialPlatform, string[]
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const raw = await request.text();
+    if (raw.length > 12000) return NextResponse.json({ error: "حجم الطلب كبير" }, { status: 413 });
+    const body = JSON.parse(raw);
     const parsed = analyzeSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
