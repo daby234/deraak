@@ -29,6 +29,9 @@ import {
   type SupervisorAccess,
 } from "./hidden-unlock";
 import { SiteFooter } from "@/components/site-footer";
+import { useAuth } from "@/components/auth/auth-provider";
+import { AuthView } from "@/components/auth/auth-view";
+import { Loader2, ShieldCheck } from "lucide-react";
 // v3.3: أُزيلت بوابة التسجيل الإجبارية (AuthGate) — الإرشاد العاجل والفحص
 // والبلاغ متاحة بلا حساب، والحساب اختياري من #auth أو الإعدادات.
 
@@ -40,6 +43,7 @@ function isBridgeSection(v: unknown): v is BridgeSection {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { status, mfaBackupPending } = useAuth();
   const [activeView, setActiveView] = useState<ViewId>("dashboard");
   // الدور الخادمي — الذاكرة فقط (لا sessionStorage للصلاحيات منذ v3.3.6)
   const [access, setAccess] = useState<SupervisorAccess>(() => getSupervisorAccess());
@@ -169,6 +173,37 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [scheduleScroll]);
 
   const ctxValue = { activeView, navigate };
+
+  // Never mount interactive app sections or their data-fetching effects for guests.
+  // Session loading also stays behind a neutral gate (no protected UI flash).
+  if (status !== "authed" || mfaBackupPending) {
+    return (
+      <ShellContext.Provider value={ctxValue}>
+        <div className="d27-shell min-h-screen" dir="rtl">
+          <main className="mx-auto flex min-h-screen w-full max-w-4xl flex-col justify-center px-3 py-8 sm:px-6">
+            {status === "loading" ? (
+              <div role="status" className="flex flex-col items-center gap-3 py-20 text-center text-muted-foreground">
+                <Loader2 className="size-8 animate-spin text-primary" aria-hidden="true" />
+                <span className="text-sm font-bold">جاري التحقق من جلسة درعك الآمنة...</span>
+              </div>
+            ) : (
+              <>
+                <div className="mb-6 flex flex-col items-center gap-2 text-center">
+                  <ShieldCheck className="size-9 text-primary" aria-hidden="true" />
+                  <h1 className="text-2xl font-black text-foreground">درعك — حسابك يحمي وصولك</h1>
+                  <p className="max-w-lg text-sm leading-relaxed text-muted-foreground">
+                    أنشئ حساباً أو سجّل دخولك لاستخدام المساعد وأدوات الفحص والبلاغات.
+                    لا تحتاج إلى إظهار هويتك الحقيقية، ورقم الهاتف أو البريد اختياريان.
+                  </p>
+                </div>
+                <AuthView />
+              </>
+            )}
+          </main>
+        </div>
+      </ShellContext.Provider>
+    );
+  }
 
   return (
     <ShellContext.Provider value={ctxValue}>
