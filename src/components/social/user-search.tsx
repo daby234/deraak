@@ -114,7 +114,7 @@ function AccountCard({ account }: { account: VerifiedAccountPublic }) {
 
       <span className="verified-badge shrink-0">
         <BadgeCheck className="size-3.5" aria-hidden />
-        ✓ حساب رسمي موثّق
+        ✓ مُدرج في دليل درعك
       </span>
     </div>
   );
@@ -137,7 +137,7 @@ export function UserSearchSection() {
     return () => clearTimeout(t);
   }, [raw]);
 
-  const { data, isLoading } = useQuery<{
+  const { data, isLoading, isError } = useQuery<{
     accounts: VerifiedAccountPublic[];
     total: number;
   }>({
@@ -181,8 +181,8 @@ export function UserSearchSection() {
         </h2>
         <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
           وصلك اسم حساب يدّعي أنه رسمي؟ اكتبه هنا — إن كان ضمن قاعدة الحسابات
-          الموثقة في درعك ستظهر بطاقته فوراً بالشارة الزرقاء، وإلا فستحصل على
-          تحذير قبل أي تعامل.
+          المُدرجة في دليل درعك ستظهر بطاقته، وإلا فستحصل على
+          تنبيه للتحقق من المنصة. الإدراج في الدليل لا يعني التوثيق المباشر.
         </p>
       </div>
 
@@ -229,6 +229,11 @@ export function UserSearchSection() {
       {/* منطقة النتائج — resultContainer في الكود الأصلي */}
       <div className="mt-4" aria-live="polite">
         {/* أول تحميل لقائمة الحسابات */}
+        {isError && (
+          <p role="alert" className="rounded-lg border border-amber-500/30 p-4 text-sm text-amber-400">
+            تعذر تحميل دليل الحسابات؛ لا يمكن الجزم بحالة الحساب. حاول مجدداً لاحقاً.
+          </p>
+        )}
         {isLoading && (
           <div className="flex items-center justify-center gap-2 py-6 text-sm font-bold text-primary">
             <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -237,7 +242,7 @@ export function UserSearchSection() {
         )}
 
         {/* تأخير البحث الجاري — «جاري التحقق من المصدر...» بنفس روح الأصل */}
-        {!isLoading && typing && (
+        {!isLoading && !isError && typing && (
           <div className="flex items-center justify-center gap-2 py-6 text-sm font-bold text-primary">
             <Loader2 className="size-4 animate-spin" aria-hidden />
             جاري البحث في القاعدة...
@@ -245,7 +250,7 @@ export function UserSearchSection() {
         )}
 
         {/* نتيجة: تطابق تام */}
-        {!isLoading && !typing && exact.length > 0 && (
+        {!isLoading && !isError && !typing && exact.length > 0 && (
           <div className="space-y-3">
             {exact.map((a) => (
               <AccountCard key={`${a.platform}-${a.username}`} account={a} />
@@ -255,7 +260,7 @@ export function UserSearchSection() {
         )}
 
         {/* نتيجة: تطابق جزئي — هل تقصد؟ */}
-        {!isLoading && !typing && exact.length === 0 && fuzzy.length > 0 && (
+        {!isLoading && !isError && !typing && exact.length === 0 && fuzzy.length > 0 && (
           <div className="space-y-3">
             <p className="text-sm font-bold text-foreground">
               🔎 لم نجد تطابقاً تاماً باسم «@{query}» — هل تقصد أحد هذه؟
@@ -267,7 +272,7 @@ export function UserSearchSection() {
         )}
 
         {/* رسالة عدم العثور — من الكود الأصلي مع تعليل حقيقي */}
-        {!isLoading && !typing && hasQuery && !foundAny && (
+        {!isLoading && !isError && !typing && hasQuery && !foundAny && (
           <div className="no-result">
             <p className="no-result-title">
               ❌ لم يتم العثور على حساب رسمي باسم «
@@ -298,13 +303,13 @@ export function UserSearchSection() {
         )}
 
         {/* الحالة الفارغة */}
-        {!isLoading && !typing && !hasQuery && (
+        {!isLoading && !isError && !typing && !hasQuery && (
           <p className="py-4 text-center text-sm text-muted-foreground">
             اكتب اسم حساب في الحقل أعلاه — القاعدة تضم{" "}
             <span className="font-extrabold text-foreground">
               {data?.total ?? "…"}
             </span>{" "}
-            حساباً رسمياً موثقاً.
+            حساباً مدرجاً في الدليل؛ هذا ليس توثيقاً لحظياً.
           </p>
         )}
       </div>
