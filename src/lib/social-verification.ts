@@ -96,7 +96,7 @@ export function extractSocialUrls(text: string): string[] {
   // Require a true domain boundary. Without it, "evilinstagram.com/nasa"
   // could be sliced into a trusted-looking "instagram.com/nasa".
   const bareRe =
-    /(^|[^a-z0-9_.@-])((?:m\.youtube\.com|youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|facebook\.com|fb\.com|linkedin\.com|snapchat\.com|t\.me|telegram\.me|reddit\.com|threads\.net|threads\.com|pinterest\.com|twitch\.tv)\/[^\s]+)/gi;
+    /(^|[\s("'“«])((?:m\.youtube\.com|youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|facebook\.com|fb\.com|linkedin\.com|snapchat\.com|t\.me|telegram\.me|reddit\.com|threads\.net|threads\.com|pinterest\.com|twitch\.tv)\/[^\s]+)/gi;
   while ((m = bareRe.exec(masked)) !== null) {
     push(m[2]);
   }
