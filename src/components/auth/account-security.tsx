@@ -29,6 +29,7 @@ export function AccountSecurity() {
   const [newPassword, setNewPassword] = useState("");
   const [passPending, setPassPending] = useState(false);
   const [passkeyPending, setPasskeyPending] = useState(false);
+  const [passkeyPassword, setPasskeyPassword] = useState("");
   const [passkeyBackupCodes, setPasskeyBackupCodes] = useState<string[] | null>(null);
 
   // الاعتذارات
@@ -176,7 +177,7 @@ export function AccountSecurity() {
       if (!window.PublicKeyCredential) throw new Error("هذا الجهاز لا يدعم مفاتيح المرور");
       const optionsResponse = await fetch("/api/auth/passkey/options", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "register" }),
+        body: JSON.stringify({ kind: "register", password: passkeyPassword || undefined }),
       });
       const optionsData = await optionsResponse.json().catch(() => null);
       if (!optionsResponse.ok) throw new Error(optionsData?.error ?? "تعذر بدء تفعيل مفتاح المرور");
@@ -189,6 +190,7 @@ export function AccountSecurity() {
       const completeData = await completeResponse.json().catch(() => null);
       if (!completeResponse.ok) throw new Error(completeData?.error ?? "تعذر حفظ مفتاح المرور");
       setPasskeyBackupCodes(completeData?.backupCodes ?? []);
+      setPasskeyPassword("");
       await refresh();
       toast.success("تم تفعيل مفتاح المرور لحسابك");
     } catch (error) {
@@ -325,11 +327,28 @@ export function AccountSecurity() {
               )}
             </div>
           ) : (
-            <button type="button" disabled={passkeyPending} onClick={() => void registerPasskey()}
+            <div className="mt-3 space-y-2">
+              {user.hasPassword ? (
+                <input
+                  type="password"
+                  value={passkeyPassword}
+                  onChange={(e) => setPasskeyPassword(e.target.value)}
+                  autoComplete="current-password"
+                  placeholder="كلمة المرور الحالية لتأكيد الهوية"
+                  className="h-10 w-full rounded-lg border border-primary/25 bg-background/60 px-3 text-sm outline-none focus:border-primary/60"
+                />
+              ) : (
+                <p className="text-xs text-muted-foreground">يجب إعادة تأكيد حساب Google قبل تسجيل مفتاح مرور جديد.</p>
+              )}
+              <button
+                type="button"
+                disabled={passkeyPending || (user.hasPassword && !passkeyPassword)}
+                onClick={() => void registerPasskey()}
               className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-xs font-extrabold text-primary disabled:opacity-50">
               {passkeyPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Fingerprint className="size-4" aria-hidden />}
               تفعيل مفتاح المرور (Windows Hello / بصمة الجهاز)
-            </button>
+              </button>
+            </div>
           )}
         </div>
       )}
