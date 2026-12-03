@@ -10,8 +10,8 @@ const BACKUP_COUNT = 8;
 const LOCKED = "محاولات كثيرة — انتظر 15 دقيقة ثم أعد المحاولة";
 const REPLAY = "هذا الرمز استُخدم للتو — انتظر الرمز التالي في التطبيق";
 
-export function credentialRevision(user: { passwordHash: string | null; totpEnabledAt: Date | null }): string {
-  return createHash("sha256").update(`${user.passwordHash ?? ""}|${user.totpEnabledAt?.toISOString() ?? ""}`).digest("hex");
+export function credentialRevision(user: { passwordHash: string | null; totpEnabledAt: Date | null; passkeyEnabledAt?: Date | null }): string {
+  return createHash("sha256").update(`${user.passwordHash ?? ""}|${user.totpEnabledAt?.toISOString() ?? ""}|${user.passkeyEnabledAt?.toISOString() ?? ""}`).digest("hex");
 }
 
 /** Challenges expire when the password or factor enrollment changes. */
@@ -41,7 +41,7 @@ export async function readTotpChallenge(token: string, kind: "verify" | "setup")
   if (parsed.kind !== kind || typeof parsed.uid !== "string" || typeof parsed.exp !== "number" || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
   const user = await db.user.findUnique({ where: { id: parsed.uid } });
   if (!user || user.status === "banned" || parsed.rev !== credentialRevision(user)) return null;
-  if ((kind === "setup" && user.totpEnabledAt) || (kind === "verify" && !user.totpEnabledAt)) return null;
+  if ((kind === "setup" && (user.totpEnabledAt || user.passkeyEnabledAt)) || (kind === "verify" && !user.totpEnabledAt && !user.passkeyEnabledAt)) return null;
   return { uid: user.id, rev: credentialRevision(user) };
 }
 
