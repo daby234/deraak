@@ -433,6 +433,16 @@ export function AuthView() {
             </button>
             <button
               type="button"
+              onClick={() => void usePasskey("authenticate")}
+              disabled={pending}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-primary/60 bg-primary/10 font-extrabold text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
+            >
+              <Fingerprint className="size-5" aria-hidden />
+              تحقق ببصمة الجهاز أو Windows Hello
+            </button>
+            <p className="text-center text-xs text-muted-foreground">يعمل هذا الخيار إذا سبق تفعيل مفتاح مرور لهذا الحساب. يمكنك دائمًا استخدام رمز التطبيق أو رمز الاسترداد.</p>
+            <button
+              type="button"
               onClick={() => { setTwofa(null); setTwofaCode(""); }}
               className="w-full text-center text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
             >
@@ -475,6 +485,18 @@ export function AuthView() {
                 تأكيد وتفعيل
               </button>
             </form>
+            <div className="space-y-2 border-t border-border/60 pt-4">
+              <p className="text-center text-xs text-muted-foreground">بدل تطبيق الرموز، يمكنك إعداد مفتاح مرور آمن على جهازك. ستظل لديك رموز استرداد احتياطية.</p>
+              <button
+                type="button"
+                onClick={() => void usePasskey("register")}
+                disabled={pending}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-primary/60 bg-primary/10 font-extrabold text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
+              >
+                <Fingerprint className="size-5" aria-hidden />
+                تفعيل البصمة أو Windows Hello
+              </button>
+            </div>
           </div>
         )}
         {mode === "login" && backupCodes && (
