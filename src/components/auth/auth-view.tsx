@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
   KeyRound,
+  Fingerprint,
   Loader2,
   LogIn,
   ShieldQuestion,
@@ -239,6 +240,31 @@ export function AuthView() {
     } finally {
       setPending(false);
     }
+  }
+
+  async function usePasskey(kind: "register" | "authenticate") {
+    if (pending || !twofa) return;
+    setPending(true);
+    try {
+      if (!window.PublicKeyCredential) throw new Error("الجهاز لا يدعم مفاتيح المرور");
+      const challengeToken = twofa.token;
+      const o = await fetch("/api/auth/passkey/options", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({kind,challengeToken}) });
+      const j = await o.json();
+      if (!o.ok) throw new Error(j.error ?? "تعذر بدء التحقق");
+      const w = await import("@simplewebauthn/browser");
+      const response = kind === "register" ? await w.startRegistration({optionsJSON:j.options}) : await w.startAuthentication({optionsJSON:j.options});
+      const c = await fetch("/api/auth/passkey/complete", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,challengeToken,response})});
+      const d = await c.json();
+      if (!c.ok) throw new Error(d.error ?? "تعذر إكمال التحقق");
+      if (kind === "register") setBackupCodes(d.backupCodes ?? []);
+      setTwofa(null);
+      setTwofaCode("");
+      await refresh();
+      if (kind === "authenticate") navigate("dashboard");
+      toast.success(kind === "register" ? "تم تفعيل مفتاح المرور — احفظ الرموز الاحتياطية" : "نجح الدخول بالبصمة");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذرت المصادقة بالبصمة");
+    } finally { setPending(false); }
   }
 
   async function submitRegister(e: FormEvent) {
