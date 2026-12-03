@@ -33,6 +33,10 @@ export async function POST(req: NextRequest) {
   if (!userId || (existing && challenge && existing.user.id !== challenge.uid)) {
     return NextResponse.json({ error: "سجّل الدخول من جديد أولاً" }, { status: 401 });
   }
+  const ipH = await ipHash(clientIpFrom(req));
+  const limit = await limitKeyedSharedStrict("passkey-options:" + userId + ":" + (ipH ?? "unknown"), 8, 15 * 60_000);
+  if (limit.unavailable) return NextResponse.json({ error: "خدمة الحماية غير متاحة مؤقتاً" }, { status: 503 });
+  if (!limit.allowed) return NextResponse.json({ error: "محاولات كثيرة — حاول لاحقاً" }, { status: 429 });
   // Adding a new second factor is a sensitive security change.
   // A logged-in session, even one with a previously verified MFA factor,
   // is not enough by itself to register a new authenticator.
@@ -48,10 +52,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "سجّل الدخول باستخدام Google من جديد لتأكيد هويتك" }, { status: 401 });
     }
   }
-  const ipH = await ipHash(clientIpFrom(req));
-  const limit = await limitKeyedSharedStrict("passkey-options:" + userId + ":" + (ipH ?? "unknown"), 8, 15 * 60_000);
-  if (limit.unavailable) return NextResponse.json({ error: "خدمة الحماية غير متاحة مؤقتاً" }, { status: 503 });
-  if (!limit.allowed) return NextResponse.json({ error: "محاولات كثيرة — حاول لاحقاً" }, { status: 429 });
   try {
     const { token, options } = await beginPasskeyFlow(userId, kind);
     const res = NextResponse.json({ options }, { headers: { "Cache-Control": "private, no-store" } });
