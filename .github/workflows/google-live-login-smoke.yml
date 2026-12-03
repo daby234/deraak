@@ -1,4 +1,4 @@
-name: DERAAK public Google login smoke retest
+name: DERAAK live Google OAuth post-deploy smoke test
 on:
   push:
     branches:
