@@ -175,7 +175,13 @@ export async function verifySecondFactor(userId: string, code: string): Promise<
 /** Caller must verify the existing factor before invoking this operation. */
 export async function disableTotp(userId: string, keepSessionId?: string): Promise<void> {
   await db.$transaction(async (tx) => {
-    await tx.backupCode.deleteMany({ where: { userId } });
+    // Recovery codes serve *both* MFA methods. Removing TOTP must not
+    // silently erase recovery for a separately enrolled passkey.
+    const factorOwner = await tx.user.findUnique({ where: { id: userId }, select: { passkeyEnabledAt: true } });
+    if (!factorOwner) throw new Error("missing-user");
+    if (!factorOwner.passkeyEnabledAt) {
+      await tx.backupCode.deleteMany({ where: { userId } });
+    }
     await tx.user.update({ where: { id: userId }, data: { totpSecretEnc: null, totpEnabledAt: null, totpLastCodeHash: null, totpFailCount: 0, totpLockUntil: null } });
     await tx.userSession.updateMany({ where: { userId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) }, data: { revokedAt: new Date() } });
     if (keepSessionId) await tx.userSession.updateMany({ where: { id: keepSessionId, userId }, data: { mfaVerifiedAt: null } });
