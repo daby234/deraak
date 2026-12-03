@@ -35,6 +35,10 @@ jobs:
         run: npm ci
       - name: Generate Prisma client
         run: npx prisma generate
+      - name: Apply migrations to isolated test database
+        run: npx prisma migrate deploy
+      - name: Validate migrated schema
+        run: npx prisma migrate status
       - name: TypeScript verification
         run: npm run typecheck
       - name: Automated tests
