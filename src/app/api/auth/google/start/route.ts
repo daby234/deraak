@@ -11,7 +11,16 @@ export async function GET(req: NextRequest) {
   if (!cfg) return NextResponse.redirect(`${origin}/#auth?google=not-configured`, { headers: { "Cache-Control": "no-store" } });
   // The browser must reach the callback's canonical host before we create the
   // flow or set its host-only state cookie. Aliases cannot carry that cookie.
-  if (req.nextUrl.host.toLowerCase() !== new URL(origin).host.toLowerCase()) {
+  const canonicalHost = new URL(origin).host.toLowerCase();
+  // On Railway, NextRequest.nextUrl can describe the internal upstream address.
+  // Check the externally forwarded host as well, but only accept an EXACT
+  // match to the configured canonical host; never use the header as a redirect.
+  const matchesCanonicalHost = [
+    req.nextUrl.host,
+    req.headers.get("host"),
+    req.headers.get("x-forwarded-host"),
+  ].some((host) => host?.toLowerCase() === canonicalHost);
+  if (!matchesCanonicalHost) {
     const canonicalStart = new URL("/api/auth/google/start", origin);
     if (req.nextUrl.searchParams.get("intent") === "security") canonicalStart.searchParams.set("intent", "security");
     return NextResponse.redirect(canonicalStart, { headers: { "Cache-Control": "private, no-store" } });

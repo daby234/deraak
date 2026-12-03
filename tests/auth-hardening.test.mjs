@@ -434,6 +434,25 @@ test("Google OAuth start does not redirect-loop when Railway terminates TLS upst
   }
 });
 
+test("Google start accepts canonical external Host behind Railway internal request URL", async () => {
+  const prevId = process.env.GOOGLE_CLIENT_ID;
+  const prevSecret = process.env.GOOGLE_CLIENT_SECRET;
+  process.env.GOOGLE_CLIENT_ID = "fixture-client";
+  process.env.GOOGLE_CLIENT_SECRET = "fixture-secret";
+  try {
+    const route = require("../src/app/api/auth/google/start/route.ts");
+    const req = new NextRequest("http://railway-internal.invalid/api/auth/google/start", {
+      headers: { host: new URL(origin).host, "x-forwarded-proto": "https" },
+    });
+    const response = await route.GET(req);
+    assert.equal(new URL(response.headers.get("location")).hostname, "accounts.google.com");
+    assert.ok(response.cookies.get("deraak_google_state")?.value);
+  } finally {
+    if (prevId === undefined) delete process.env.GOOGLE_CLIENT_ID; else process.env.GOOGLE_CLIENT_ID = prevId;
+    if (prevSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET; else process.env.GOOGLE_CLIENT_SECRET = prevSecret;
+  }
+});
+
 test("OTP database secret remains stable after module reload", async () => {
   const account = await user();
   const code = await capturedCode(() => codes.issueCode("phone-verify", "+967700000001", "+967700000001", "phone", account.id));
