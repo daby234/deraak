@@ -338,7 +338,17 @@ export function AccountSecurity() {
                   className="h-10 w-full rounded-lg border border-primary/25 bg-background/60 px-3 text-sm outline-none focus:border-primary/60"
                 />
               ) : (
-                <p className="text-xs text-muted-foreground">يجب إعادة تأكيد حساب Google قبل تسجيل مفتاح مرور جديد.</p>
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">يجب إعادة تأكيد حساب Google قبل تسجيل مفتاح مرور جديد.</p>
+                  <button
+                    type="button"
+                    disabled={passkeyPending || !googleAvailable}
+                    onClick={() => window.location.assign(new URL("/api/auth/google/start?intent=security", window.location.origin).toString())}
+                    className="rounded-lg border border-primary/35 px-3 py-2 text-xs font-bold text-primary disabled:opacity-50"
+                  >
+                    {googleAvailable ? "تأكيد الهوية عبر Google" : "إعادة الدخول عبر Google غير متاحة"}
+                  </button>
+                </div>
               )}
               <button
                 type="button"
