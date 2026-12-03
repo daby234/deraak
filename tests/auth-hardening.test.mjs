@@ -412,6 +412,28 @@ test("Google start canonicalizes a secondary host before creating state or cooki
   }
 });
 
+test("Google OAuth start does not redirect-loop when Railway terminates TLS upstream", async () => {
+  const previousId = process.env.GOOGLE_CLIENT_ID;
+  const previousSecret = process.env.GOOGLE_CLIENT_SECRET;
+  process.env.GOOGLE_CLIENT_ID = "fixture-client";
+  process.env.GOOGLE_CLIENT_SECRET = "fixture-secret";
+  try {
+    const route = require("../src/app/api/auth/google/start/route.ts");
+    const upstreamRequest = new NextRequest(
+      "http://auth-test.invalid/api/auth/google/start",
+      { headers: { host: "auth-test.invalid" } }
+    );
+    const before = await db.oAuthFlow.count();
+    const response = await route.GET(upstreamRequest);
+    assert.equal(new URL(response.headers.get("location")).hostname, "accounts.google.com");
+    assert.ok(response.cookies.get("deraak_google_state")?.value);
+    assert.equal(await db.oAuthFlow.count(), before + 1);
+  } finally {
+    if (previousId === undefined) delete process.env.GOOGLE_CLIENT_ID; else process.env.GOOGLE_CLIENT_ID = previousId;
+    if (previousSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET; else process.env.GOOGLE_CLIENT_SECRET = previousSecret;
+  }
+});
+
 test("OTP database secret remains stable after module reload", async () => {
   const account = await user();
   const code = await capturedCode(() => codes.issueCode("phone-verify", "+967700000001", "+967700000001", "phone", account.id));
