@@ -1,0 +1,49 @@
+name: DERAAK public Google login smoke test
+on:
+  push:
+    branches:
+      - diagnose/google-oauth-live-20261203
+  workflow_dispatch:
+jobs:
+  live-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe public pages, configuration and OAuth entry (never print credentials or query parameters)
+        shell: bash
+        run: |
+          node <<'NODE'
+          const base='https://deraak-production.up.railway.app';
+          const paths=['/','/about','/privacy','/api/health','/api/auth/capabilities'];
+          let errors=[];
+          for(const path of paths){
+            try{
+              const r=await fetch(base+path,{redirect:'manual',signal:AbortSignal.timeout(10000)});
+              console.log(path,'HTTP',r.status,'location-host',r.headers.get('location')?new URL(r.headers.get('location'),base).host:'none');
+              if(r.status!==200)errors.push(path+': status '+r.status);
+              if(path==='/api/auth/capabilities'){
+                const capabilities=await r.json();
+                console.log('Google OAuth configured:',Boolean(capabilities.google));
+                if(!capabilities.google)errors.push('Google not configured');
+              }
+            }catch(e){console.error(path, e.name);errors.push(path+': '+e.name)}
+          }
+          try {
+            let target=base+'/api/auth/google/start';
+            for(let i=0;i<4;i++){
+              const r=await fetch(target,{redirect:'manual',signal:AbortSignal.timeout(10000)});
+              const loc=r.headers.get('location');
+              const u=loc?new URL(loc,target):null;
+              console.log('google-start-hop',i,'HTTP',r.status,'from-host',new URL(target).host,'to-host',u?.host||'none','to-path',u?.pathname||'none');
+              if(!u){errors.push('Google start did not redirect');break}
+              if(u.hostname==='accounts.google.com'){
+                console.log('Reached Google authorization host');
+                break;
+              }
+              if(u.origin!==base){errors.push('Redirect to unexpected host');break}
+              if(i===3){errors.push('Redirect loop: 4 same-site hops');break}
+              target=u.toString();
+            }
+          }catch(e){console.error('OAuth-start probe:', e.name);errors.push('OAuth start: '+e.name)}
+          if(errors.length){console.error('FAIL:',errors.join(' | ')); process.exitCode=1}
+          NODE
