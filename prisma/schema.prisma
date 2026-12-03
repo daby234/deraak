@@ -265,10 +265,13 @@ model User {
   // ═══ v3.3.5 — التحقق بخطوتين (TOTP) إلزامي لحسابات الإشراف ═══
   totpSecretEnc    String?   // AES-256-GCM — سر TOTP مشفّر، لا نص سري في القاعدة أبداً
   totpEnabledAt    DateTime? // null = معلّق/غير مفعّل — مشرف بلا تفعيل لا يحصل على جلسة
+  passkeyEnabledAt DateTime? // WebAuthn factor verified during enrollment
   totpLastCodeHash String?   // sha256 لآخر رمز توتب ناجح — منع إعادة الاستخدام داخل النافذة
   totpFailCount    Int       @default(0)
   totpLockUntil    DateTime?
   backupCodes      BackupCode[]
+  passkeys         PasskeyCredential[]
+  passkeyFlows     PasskeyFlow[]
   suspendedUntil DateTime? // نهاية التعليق المؤقت إن وُجد
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -286,6 +289,32 @@ model User {
   @@index([status])
   // v3.6.1 — رموز التوثيق الصادرة لهذا الحساب
   verificationCodes VerificationCode[] @relation("verificationCodeOwner")
+}
+
+// WebAuthn credentials: public keys only. Challenge rows are ephemeral and single-use.
+model PasskeyCredential {
+  id         String   @id // WebAuthn credential ID (base64url)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publicKey  Bytes
+  counter    Int      @default(0)
+  transports String   @default("[]")
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime?
+  @@index([userId])
+}
+
+model PasskeyFlow {
+  id        String   @id // sha256 of random flow token: never store raw
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String   // register | authenticate
+  challenge String
+  revision  String   // primary credential revision at issuance
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([userId, kind])
+  @@index([expiresAt])
 }
 
 // رمز احتياطي للتحقق بخطوتين — يُخزن hash فقط ويُستهلك مرة واحدة (فقدان الهاتف)
