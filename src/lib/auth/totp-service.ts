@@ -138,11 +138,11 @@ export async function confirmTotpSetup(userId: string, code: string, keepSession
 
 export async function verifySecondFactor(userId: string, code: string): Promise<{ ok: boolean; error?: string; viaBackup?: boolean }> {
   const user = await factorUser(userId);
-  if (!user || user.status === "banned" || !user.totpEnabledAt || !user.totpSecretEnc) return { ok: false, error: "التحقق بخطوتين غير مفعّل" };
+  if (!user || user.status === "banned" || (!user.totpEnabledAt && !user.passkeyEnabledAt)) return { ok: false, error: "التحقق بخطوتين غير مفعّل" };
   if (isLocked(user)) return { ok: false, error: LOCKED };
   const clean = code.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
   const codeHash = createHash("sha256").update(clean).digest("hex");
-  if (/^\d{6}$/.test(clean)) {
+  if (/^\d{6}$/.test(clean) && user.totpEnabledAt && user.totpSecretEnc) {
     const secret = await decryptIp(user.totpSecretEnc);
     if (!secret) return { ok: false, error: "تعذر قراءة عامل التحقق — استخدم رمزاً احتياطياً" };
     const checked = verifyTotp(secret, clean);
