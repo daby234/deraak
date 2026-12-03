@@ -242,7 +242,7 @@ export function AuthView() {
     }
   }
 
-  async function usePasskey(kind: "register" | "authenticate") {
+  async function performPasskey(kind: "register" | "authenticate") {
     if (pending || !twofa) return;
     setPending(true);
     try {
@@ -433,7 +433,7 @@ export function AuthView() {
             </button>
             <button
               type="button"
-              onClick={() => void usePasskey("authenticate")}
+              onClick={() => void performPasskey("authenticate")}
               disabled={pending}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-primary/60 bg-primary/10 font-extrabold text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
             >
@@ -489,7 +489,7 @@ export function AuthView() {
               <p className="text-center text-xs text-muted-foreground">بدل تطبيق الرموز، يمكنك إعداد مفتاح مرور آمن على جهازك. ستظل لديك رموز استرداد احتياطية.</p>
               <button
                 type="button"
-                onClick={() => void usePasskey("register")}
+                onClick={() => void performPasskey("register")}
                 disabled={pending}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-primary/60 bg-primary/10 font-extrabold text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
               >
