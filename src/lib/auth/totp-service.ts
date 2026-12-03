@@ -10,8 +10,8 @@ const BACKUP_COUNT = 8;
 const LOCKED = "محاولات كثيرة — انتظر 15 دقيقة ثم أعد المحاولة";
 const REPLAY = "هذا الرمز استُخدم للتو — انتظر الرمز التالي في التطبيق";
 
-export function credentialRevision(user: { passwordHash: string | null; totpEnabledAt: Date | null }): string {
-  return createHash("sha256").update(`${user.passwordHash ?? ""}|${user.totpEnabledAt?.toISOString() ?? ""}`).digest("hex");
+export function credentialRevision(user: { passwordHash: string | null; totpEnabledAt: Date | null; passkeyEnabledAt?: Date | null }): string {
+  return createHash("sha256").update(`${user.passwordHash ?? ""}|${user.totpEnabledAt?.toISOString() ?? ""}|${user.passkeyEnabledAt?.toISOString() ?? ""}`).digest("hex");
 }
 
 /** Challenges expire when the password or factor enrollment changes. */
@@ -41,7 +41,7 @@ export async function readTotpChallenge(token: string, kind: "verify" | "setup")
   if (parsed.kind !== kind || typeof parsed.uid !== "string" || typeof parsed.exp !== "number" || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
   const user = await db.user.findUnique({ where: { id: parsed.uid } });
   if (!user || user.status === "banned" || parsed.rev !== credentialRevision(user)) return null;
-  if ((kind === "setup" && user.totpEnabledAt) || (kind === "verify" && !user.totpEnabledAt)) return null;
+  if ((kind === "setup" && (user.totpEnabledAt || user.passkeyEnabledAt)) || (kind === "verify" && !user.totpEnabledAt && !user.passkeyEnabledAt)) return null;
   return { uid: user.id, rev: credentialRevision(user) };
 }
 
@@ -138,11 +138,11 @@ export async function confirmTotpSetup(userId: string, code: string, keepSession
 
 export async function verifySecondFactor(userId: string, code: string): Promise<{ ok: boolean; error?: string; viaBackup?: boolean }> {
   const user = await factorUser(userId);
-  if (!user || user.status === "banned" || !user.totpEnabledAt || !user.totpSecretEnc) return { ok: false, error: "التحقق بخطوتين غير مفعّل" };
+  if (!user || user.status === "banned" || (!user.totpEnabledAt && !user.passkeyEnabledAt)) return { ok: false, error: "التحقق بخطوتين غير مفعّل" };
   if (isLocked(user)) return { ok: false, error: LOCKED };
   const clean = code.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
   const codeHash = createHash("sha256").update(clean).digest("hex");
-  if (/^\d{6}$/.test(clean)) {
+  if (/^\d{6}$/.test(clean) && user.totpEnabledAt && user.totpSecretEnc) {
     const secret = await decryptIp(user.totpSecretEnc);
     if (!secret) return { ok: false, error: "تعذر قراءة عامل التحقق — استخدم رمزاً احتياطياً" };
     const checked = verifyTotp(secret, clean);
@@ -175,7 +175,13 @@ export async function verifySecondFactor(userId: string, code: string): Promise<
 /** Caller must verify the existing factor before invoking this operation. */
 export async function disableTotp(userId: string, keepSessionId?: string): Promise<void> {
   await db.$transaction(async (tx) => {
-    await tx.backupCode.deleteMany({ where: { userId } });
+    // Recovery codes serve *both* MFA methods. Removing TOTP must not
+    // silently erase recovery for a separately enrolled passkey.
+    const factorOwner = await tx.user.findUnique({ where: { id: userId }, select: { passkeyEnabledAt: true } });
+    if (!factorOwner) throw new Error("missing-user");
+    if (!factorOwner.passkeyEnabledAt) {
+      await tx.backupCode.deleteMany({ where: { userId } });
+    }
     await tx.user.update({ where: { id: userId }, data: { totpSecretEnc: null, totpEnabledAt: null, totpLastCodeHash: null, totpFailCount: 0, totpLockUntil: null } });
     await tx.userSession.updateMany({ where: { userId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) }, data: { revokedAt: new Date() } });
     if (keepSessionId) await tx.userSession.updateMany({ where: { id: keepSessionId, userId }, data: { mfaVerifiedAt: null } });

@@ -16,6 +16,8 @@ const PUBLIC_API_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/auth/2fa/setup": ["POST"],
   "/api/auth/2fa/verify": ["POST"],
   "/api/auth/2fa/confirm": ["POST"],
+  "/api/auth/passkey/options": ["POST"],
+  "/api/auth/passkey/complete": ["POST"],
   "/api/health": ["GET", "HEAD"],
   "/api/ping": ["GET", "HEAD"],
   "/api/version": ["GET", "HEAD"],

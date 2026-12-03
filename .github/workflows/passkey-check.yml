@@ -1,0 +1,47 @@
+name: Passkey feature validation
+
+on:
+  push:
+    branches:
+      - feat/admin-passkey-20261203
+  pull_request:
+    paths:
+      - 'src/lib/auth/**'
+      - 'src/app/api/auth/passkey/**'
+      - 'src/components/auth/auth-view.tsx'
+      - 'prisma/**'
+      - 'tests/**'
+      - 'package*.json'
+      - '.github/workflows/passkey-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: file:./test-passkey.db
+      APP_PUBLIC_ORIGIN: https://example.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npx prisma generate
+      - name: Apply migrations to isolated test database
+        run: npx prisma migrate deploy
+      - name: Validate migrated schema
+        run: npx prisma migrate status
+      - name: TypeScript verification
+        run: npm run typecheck
+      - name: Automated tests
+        run: npm test
+      - name: Production compilation
+        run: npm run build

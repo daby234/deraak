@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { KeyRound, Loader2, Phone, ShieldQuestion } from "lucide-react";
+import { Fingerprint, KeyRound, Loader2, Phone, ShieldQuestion } from "lucide-react";
 import { useAuth } from "./auth-provider";
 
 /**
@@ -28,6 +28,9 @@ export function AccountSecurity() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passPending, setPassPending] = useState(false);
+  const [passkeyPending, setPasskeyPending] = useState(false);
+  const [passkeyPassword, setPasskeyPassword] = useState("");
+  const [passkeyBackupCodes, setPasskeyBackupCodes] = useState<string[] | null>(null);
 
   // الاعتذارات
   const [appeals, setAppeals] = useState<Array<{ id: string; message: string; status: string; decisionReason: string | null; createdAt: string }> | null>(null);
@@ -167,6 +170,36 @@ export function AccountSecurity() {
     }
   }
 
+  async function registerPasskey() {
+    if (passkeyPending) return;
+    setPasskeyPending(true);
+    try {
+      if (!window.PublicKeyCredential) throw new Error("هذا الجهاز لا يدعم مفاتيح المرور");
+      const optionsResponse = await fetch("/api/auth/passkey/options", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "register", password: passkeyPassword || undefined }),
+      });
+      const optionsData = await optionsResponse.json().catch(() => null);
+      if (!optionsResponse.ok) throw new Error(optionsData?.error ?? "تعذر بدء تفعيل مفتاح المرور");
+      const { startRegistration } = await import("@simplewebauthn/browser");
+      const response = await startRegistration({ optionsJSON: optionsData.options });
+      const completeResponse = await fetch("/api/auth/passkey/complete", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "register", response }),
+      });
+      const completeData = await completeResponse.json().catch(() => null);
+      if (!completeResponse.ok) throw new Error(completeData?.error ?? "تعذر حفظ مفتاح المرور");
+      setPasskeyBackupCodes(completeData?.backupCodes ?? []);
+      setPasskeyPassword("");
+      await refresh();
+      toast.success("تم تفعيل مفتاح المرور لحسابك");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر تفعيل مفتاح المرور");
+    } finally {
+      setPasskeyPending(false);
+    }
+  }
+
   const roleLabel = user.role === "admin" ? "مدير" : user.role === "moderator" ? "مشرف" : null;
 
   return (
@@ -269,6 +302,66 @@ export function AccountSecurity() {
           تغيير كلمة المرور — يُبطل كل الجلسات القديمة
         </button>
       </form>
+
+      {["admin", "moderator", "authority"].includes(user.role) && (
+        <div className="rounded-xl border border-primary/25 bg-background/50 p-3.5">
+          <p className="flex items-center gap-2 text-xs font-extrabold text-foreground">
+            <Fingerprint className="size-4 text-primary" aria-hidden />
+            مفتاح المرور لحساب الإشراف
+          </p>
+          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+            يمكنك تفعيل بصمة جهازك أو Windows Hello كعامل تحقق إضافي بعد تسجيل الدخول. لا تشارك رموز الاسترداد مع أحد.
+          </p>
+          {passkeyBackupCodes !== null ? (
+            <div className="mt-3 space-y-2">
+              <p className="text-xs font-bold text-emerald-400">تم تفعيل مفتاح المرور بنجاح.</p>
+              {passkeyBackupCodes.length > 0 ? (
+                <>
+                  <p className="text-xs text-muted-foreground">احفظ هذه الرموز الاحتياطية في مكان آمن؛ لن تُعرض مرة أخرى:</p>
+                  <div className="grid grid-cols-2 gap-2" dir="ltr">
+                    {passkeyBackupCodes.map((code) => <span key={code} className="rounded-lg border border-border/70 p-2 text-center text-xs font-mono">{code}</span>)}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">احتفظ برموز الاسترداد الموجودة لديك سابقًا؛ لم تُنشأ رموز جديدة.</p>
+              )}
+            </div>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {user.hasPassword ? (
+                <input
+                  type="password"
+                  value={passkeyPassword}
+                  onChange={(e) => setPasskeyPassword(e.target.value)}
+                  autoComplete="current-password"
+                  placeholder="كلمة المرور الحالية لتأكيد الهوية"
+                  className="h-10 w-full rounded-lg border border-primary/25 bg-background/60 px-3 text-sm outline-none focus:border-primary/60"
+                />
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">يجب إعادة تأكيد حساب Google قبل تسجيل مفتاح مرور جديد.</p>
+                  <button
+                    type="button"
+                    disabled={passkeyPending || !googleAvailable}
+                    onClick={() => window.location.assign(new URL("/api/auth/google/start?intent=security", window.location.origin).toString())}
+                    className="rounded-lg border border-primary/35 px-3 py-2 text-xs font-bold text-primary disabled:opacity-50"
+                  >
+                    {googleAvailable ? "تأكيد الهوية عبر Google" : "إعادة الدخول عبر Google غير متاحة"}
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={passkeyPending || (user.hasPassword && !passkeyPassword)}
+                onClick={() => void registerPasskey()}
+              className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-xs font-extrabold text-primary disabled:opacity-50">
+              {passkeyPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Fingerprint className="size-4" aria-hidden />}
+              تفعيل مفتاح المرور (Windows Hello / بصمة الجهاز)
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* دورك + لوحة الإشراف للإدوار المصرّحة */}
       {roleLabel && (
