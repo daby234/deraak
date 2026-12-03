@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
   const { kind, challengeToken } = parsed.data;
-  const challenge = challengeToken && await readTotpChallenge(challengeToken, kind === "register" ? "setup" : "verify");
+  const challenge = challengeToken ? await readTotpChallenge(challengeToken, kind === "register" ? "setup" : "verify") : null;
   const existing = await currentUser(req);
   // Registration during initial MFA enrollment has a signed primary-auth challenge.
   // Later registration requires a full current session with verified MFA.
