@@ -88,7 +88,7 @@ export async function enrollPasskey(userId: string, challenge: string, response:
     const value = base32Encode(randomBytes(5)).slice(0, 8);
     return value.slice(0, 4) + "-" + value.slice(4);
   });
-  await db.$transaction(async (tx) => {
+  const issuedBackupCodes = await db.$transaction(async (tx) => {
     const updated = await tx.user.updateMany({ where: { id: userId, status: "active", passkeyEnabledAt: null }, data: { passkeyEnabledAt: now } });
     if (updated.count !== 1) throw new Error("already-enrolled");
     await tx.passkeyCredential.create({
@@ -96,11 +96,13 @@ export async function enrollPasskey(userId: string, challenge: string, response:
     });
     // Do not erase existing TOTP backup codes if the user already enrolled them.
     const existing = await tx.backupCode.count({ where: { userId, usedAt: null } });
-    if (existing === 0) await tx.backupCode.createMany({ data: backupCodes.map((value) => ({
+    if (existing > 0) return [];
+    await tx.backupCode.createMany({ data: backupCodes.map((value) => ({
       userId, codeHash: createHash("sha256").update(value.replace("-", "")).digest("hex"),
     })) });
+    return backupCodes;
   });
-  return backupCodes;
+  return issuedBackupCodes;
 }
 
 export async function authenticatePasskey(userId: string, challenge: string, response: unknown) {
