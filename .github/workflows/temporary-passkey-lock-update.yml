@@ -1,0 +1,30 @@
+name: Temporary dependency lock update for passkey feature
+on:
+  push:
+    branches: [feat/admin-passkey-20261203]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update-lock:
+    if: "!contains(github.event.head_commit.message, '[lock-done]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pin passkey security libraries and update lock
+        shell: bash
+        run: |
+          npm install --package-lock-only --legacy-peer-deps --save-exact @simplewebauthn/server@14.1.0 @simplewebauthn/browser@14.1.0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Pin SimpleWebAuthn dependencies and lockfile [lock-done]"
+            git push
+          fi
