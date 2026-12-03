@@ -1,4 +1,4 @@
-name: DERAAK public Google login smoke test
+name: DERAAK public Google login smoke retest
 on:
   push:
     branches:
@@ -34,7 +34,7 @@ jobs:
               const r=await fetch(target,{redirect:'manual',signal:AbortSignal.timeout(10000)});
               const loc=r.headers.get('location');
               const u=loc?new URL(loc,target):null;
-              console.log('google-start-hop',i,'HTTP',r.status,'from-host',new URL(target).host,'to-host',u?.host||'none','to-path',u?.pathname||'none');
+              console.log('google-start-hop',i,'HTTP',r.status,'from-host',new URL(target).host,'to-host',u?.host||'none','to-scheme',u?.protocol||'none','to-path',u?.pathname||'none');
               if(!u){errors.push('Google start did not redirect');break}
               if(u.hostname==='accounts.google.com'){
                 console.log('Reached Google authorization host');
