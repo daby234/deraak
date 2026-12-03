@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
   const { kind, challengeToken, response } = parsed.data;
-  const challenge = challengeToken && await readTotpChallenge(challengeToken, kind === "register" ? "setup" : "verify");
+  const challenge = challengeToken ? await readTotpChallenge(challengeToken, kind === "register" ? "setup" : "verify") : null;
   const current = await currentUser(req);
   const userId = challenge?.uid ?? (kind === "register" && current?.mfaVerifiedAt ? current.user.id : null);
   if (!userId || (current && challenge && current.user.id !== challenge.uid)) {
